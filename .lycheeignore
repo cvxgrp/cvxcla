@@ -4,3 +4,13 @@
 # link checker included -- with 403. The Markowitz memorandum RM1438 is alive and
 # reachable in a browser, so the 403 is a bot block rather than a dead link.
 https://www\.rand\.org/
+
+# github.com file pages (blob/...) answer the link checker with intermittent 503s
+# while the same file loads fine in a browser and via raw.githubusercontent.com.
+# The links point at files in this very repository, so skipping them only stops
+# the false alarms.
+^https://github\.com/cvxgrp/[^/]+/blob/
+
+# wiley.com answers the link checker with 403 on some runs and 200 on others;
+# the Markowitz book page is alive, so the 403 is a bot block, as with rand.org.
+https://www\.wiley\.com/
