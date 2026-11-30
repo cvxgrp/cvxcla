@@ -10,3 +10,7 @@ https://www\.rand\.org/
 # The links point at files in this very repository, so skipping them only stops
 # the false alarms.
 ^https://github\.com/cvxgrp/[^/]+/blob/
+
+# wiley.com answers the link checker with 403 on some runs and 200 on others;
+# the Markowitz book page is alive, so the 403 is a bot block, as with rand.org.
+https://www\.wiley\.com/
