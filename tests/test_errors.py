@@ -26,6 +26,7 @@ from cvxcla import (
     ProjectionError,
 )
 from cvxcla._kkt import guard_active_rows
+from cvxcla.operators import dense_covariance
 
 N = 12
 
@@ -78,6 +79,43 @@ class TestHierarchy:
         for name in ("CLAError", "InfeasibleProblemError", "DegenerateProblemError", "NumericalError"):
             assert name in cvxcla.__all__
         assert issubclass(ProjectionError, NumericalError)
+
+
+class TestShapes:
+    """A mis-shaped input raises a ValueError naming the argument, before any solve."""
+
+    @pytest.mark.parametrize(
+        ("change", "message"),
+        [
+            ({"mean": np.zeros(3)}, r"^mean and covariance disagree: mean has 3 entries"),
+            ({"mean": np.zeros((1, N))}, r"^mean must be a non-empty vector"),
+            ({"mean": np.zeros(0)}, r"^mean must be a non-empty vector"),
+            ({"covariance": np.eye(3)}, r"^mean and covariance disagree: .* got shape \(3, 3\)$"),
+            ({"covariance": np.ones((N, N - 1))}, r"^mean and covariance disagree"),
+            ({"covariance": dense_covariance(np.eye(3))}, r"^mean and covariance disagree"),
+            ({"lower_bounds": np.zeros(3)}, rf"^lower_bounds must have one entry per asset \({N}\)"),
+            ({"upper_bounds": 1.0}, rf"^upper_bounds must have one entry per asset \({N}\), got shape \(\)$"),
+            ({"a": np.ones((1, 3))}, rf"^a must have {N} columns"),
+            ({"b": np.ones(2)}, r"^b must have one entry per row of a \(1\)"),
+            ({"b": np.ones((1, 1))}, r"^b must have one entry per row of a"),
+        ],
+    )
+    def test_names_the_argument(self, market, change, message):
+        """Each mis-shaped input is reported by name instead of failing inside NumPy."""
+        with pytest.raises(ValueError, match=message):
+            CLA(**market | change)
+
+    @pytest.mark.parametrize("tol", [0.0, -1.0, np.inf, np.nan])
+    def test_tolerance(self, market, tol):
+        """``tol`` must be a positive finite number."""
+        with pytest.raises(ValueError, match=r"^tol must be a positive finite number"):
+            CLA(**market | {"tol": tol})
+
+    def test_single_row_and_scalar_rhs_are_accepted(self, market):
+        """A budget row given as a vector and a scalar right-hand side still trace."""
+        reference = CLA(**market)
+        loose = CLA(**market | {"a": np.ones(N), "b": 1.0})
+        np.testing.assert_allclose(_weights(loose), _weights(reference))
 
 
 class TestInfeasible:
