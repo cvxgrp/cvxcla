@@ -189,6 +189,16 @@ def validate_bounds(
         ValueError: If a bound has the wrong shape or excludes ``beta_j = 0``, or
             ``b`` is given without ``a`` or with the wrong length.
     """
+    lo, up = _box(lower, upper, dimension)
+    if nonneg:
+        lo = np.maximum(lo, 0.0)
+    return lo, up, _rhs(b, a)
+
+
+def _box(
+    lower: NDArray[np.float64] | None, upper: NDArray[np.float64] | None, dimension: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the bounds as ``float64`` arrays, infinite where absent, refusing any that exclude zero."""
     lo = np.full(dimension, -np.inf) if lower is None else np.asarray(lower, dtype=np.float64)
     up = np.full(dimension, np.inf) if upper is None else np.asarray(upper, dtype=np.float64)
     if lo.shape != (dimension,) or up.shape != (dimension,):
@@ -200,8 +210,11 @@ def validate_bounds(
             "pass a bound that excludes zero as a row of g beta <= h, e.g. -beta_j <= -l_j"
         )
         raise ValueError(msg)
-    if nonneg:
-        lo = np.maximum(lo, 0.0)
+    return lo, up
+
+
+def _rhs(b: NDArray[np.float64] | None, a: NDArray[np.float64] | None) -> NDArray[np.float64]:
+    """Return the right-hand side of ``A beta = b`` as a vector, zero where absent."""
     rows = 0 if a is None else a.shape[0]
     if b is not None and a is None:
         msg = "a right-hand side b needs equality rows a"
@@ -210,4 +223,4 @@ def validate_bounds(
     if rhs.shape != (rows,):
         msg = f"b must have shape ({rows},), got {rhs.shape}"
         raise ValueError(msg)
-    return lo, up, rhs
+    return rhs

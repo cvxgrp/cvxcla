@@ -611,14 +611,9 @@ class Frontier:
         goal = target * target
         tol = 1e-12 * max(1.0, goal)
         for _, w0, w1 in self._segments():
-            c0, c1, c2 = self._variance_coefficients(w0, w1)
-            roots = np.roots([c2, c1, c0 - goal]) if abs(c2) > tol or abs(c1) > tol else np.zeros(0)
-            real = [float(t.real) for t in np.atleast_1d(roots) if abs(t.imag) <= 1e-9]
-            hits = sorted(t for t in real if -1e-9 <= t <= 1 + 1e-9)
-            if abs(c0 - goal) <= tol:
-                hits.insert(0, 0.0)
-            if hits:
-                t = float(np.clip(hits[0], 0.0, 1.0))
+            hit = _first_crossing(*self._variance_coefficients(w0, w1), goal, tol)
+            if hit is not None:
+                t = float(np.clip(hit, 0.0, 1.0))
                 return np.asarray((1.0 - t) * w0 + t * w1)
         return np.asarray(self.weights[int(np.argmin(np.abs(self.volatility - target)))])
 
@@ -778,3 +773,19 @@ class Frontier:
         )
 
         return fig
+
+
+def _first_crossing(c0: float, c1: float, c2: float, goal: float, tol: float) -> float | None:
+    """Return the first ``t`` in ``[0, 1]`` with ``c2 t^2 + c1 t + c0 = goal``, or ``None``.
+
+    The variance along a segment is that quadratic in its position ``t``. Its start counts
+    when it already sits within ``tol`` of ``goal``; a root counts within ``1e-9`` of the
+    interval and of the real line.
+    """
+    if abs(c0 - goal) <= tol:
+        return 0.0
+    if abs(c2) <= tol and abs(c1) <= tol:
+        return None
+    roots = np.atleast_1d(np.roots([c2, c1, c0 - goal]))
+    hits = sorted(float(t.real) for t in roots if abs(t.imag) <= 1e-9 and -1e-9 <= t.real <= 1 + 1e-9)
+    return hits[0] if hits else None

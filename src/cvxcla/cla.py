@@ -175,6 +175,13 @@ def _check_shapes(cla: "CLA") -> None:
             columns, ``h`` does not match the rows of ``g``, or ``q`` does not have
             ``n`` entries.
     """
+    _check_mean_and_covariance(cla)
+    _check_bounds_shape(cla)
+    _check_rows(cla)
+
+
+def _check_mean_and_covariance(cla: "CLA") -> None:
+    """Refuse a ``mean`` that is not a non-empty vector, or a covariance that is not ``n x n``."""
     if cla.mean.ndim != 1 or cla.mean.shape[0] == 0:
         msg = f"mean must be a non-empty vector of length n, got shape {cla.mean.shape}"
         raise ValueError(msg)
@@ -183,11 +190,21 @@ def _check_shapes(cla: "CLA") -> None:
     if shape != (n, n):
         msg = f"mean and covariance disagree: mean has {n} entries, so covariance must be {n} x {n}, got shape {shape}"
         raise ValueError(msg)
+
+
+def _check_bounds_shape(cla: "CLA") -> None:
+    """Refuse a bound that does not have one entry per asset."""
+    n = cla.dimension
     for name in ("lower_bounds", "upper_bounds"):
         bound = getattr(cla, name)
         if bound.shape != (n,):
             msg = f"{name} must have one entry per asset ({n}), got shape {bound.shape}"
             raise ValueError(msg)
+
+
+def _check_rows(cla: "CLA") -> None:
+    """Refuse ``a``, ``b``, ``g``, ``h`` or ``q`` of the wrong shape."""
+    n = cla.dimension
     a = np.atleast_2d(cla.a)
     if a.ndim != 2 or a.shape[1] != n:
         msg = f"a must have {n} columns, got shape {cla.a.shape}"
