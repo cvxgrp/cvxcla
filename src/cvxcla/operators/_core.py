@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import solve_triangular  # type: ignore[import-untyped]
 
 from .._linalg import SymmetricOperator
 from .._linalg import bordered_solve as _bordered_solve
@@ -118,8 +117,8 @@ def bordered_solve(
         x, nu = _bordered_solve(quad, np.flatnonzero(free), c_free, rhs, d)
     else:
         q, r = np.linalg.qr(c_free.T)
-        x, nu_q = _bordered_solve(quad, np.flatnonzero(free), q.T, rhs, solve_triangular(r.T, d, lower=True))
-        nu = solve_triangular(r, nu_q)
+        x, nu_q = _bordered_solve(quad, np.flatnonzero(free), q.T, rhs, np.linalg.solve(r.T, d))
+        nu = np.linalg.solve(r, nu_q)
     return x[:, 0], x[:, 1], nu[:, 0], nu[:, 1]
 
 
@@ -150,4 +149,4 @@ def orthonormal_rows(a: NDArray[np.float64], b: NDArray[np.float64]) -> tuple[ND
     diag = np.abs(np.diag(r))
     if diag.min() <= a.shape[1] * np.finfo(np.float64).eps * diag.max():  # pragma: no mutate
         return a, b
-    return q.T, solve_triangular(r.T, b, lower=True)
+    return q.T, np.linalg.solve(r.T, b)
