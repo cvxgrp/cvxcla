@@ -54,7 +54,10 @@ despite living under `tests/`.
   workers), and `_checks.py` (the `well_conditioned`/`guard_degeneracy`
   conditioning tests and the `check_feasible` constraint validation); the
   first-vertex dispatch is `first.first_turning_point`. `cla.py` is the orchestrator that
-  wires them into the `ParametricProblem` hooks. Leverage caps `||w||_1 <= c`
+  wires them into the `ParametricProblem` hooks. Every linear program goes through
+  `_lp.linprog`, a dense front end to HiGHS via `highspy` with the call shape and
+  result fields of `scipy.optimize.linprog`; scipy itself is only the optional
+  `scipy` extra (speed-ups in `_linalg/`) and a test dependency. Leverage caps `||w||_1 <= c`
   (`CLA(leverage=...)`) live in `_leverage.py`: the long/short leg split
   (`LeverageLift`), the lifted covariance `SignedLift`, and the leg-event mask;
   `cla.py` traces the lifted problem with its private `_LeveragedCLA` subclass
@@ -102,7 +105,8 @@ every task. Useful targets:
 `pyproject.toml` (currently **100%**). Coverage on
 `src/` must stay at 100%; the only acceptable exclusions are the existing
 `# pragma: no cover` on Protocol/abstract stubs and untyped-import
-`# type: ignore[import-untyped]` on scipy.
+`# type: ignore[import-untyped]` on scipy (and the one
+`# type: ignore[no-untyped-call]` on `highspy.Highs()` in `_lp.py`).
 
 To assess overall repo quality against Rhiza standards, run the `/rhiza:quality`
 slash command (from the rhiza Claude Code plugin). To bump the Rhiza pin and

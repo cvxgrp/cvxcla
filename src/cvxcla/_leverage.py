@@ -34,8 +34,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import linprog  # type: ignore[import-untyped]
 
+from ._lp import linprog
 from .operators import QuadraticForm
 from .types import TurningPoint
 
@@ -297,7 +297,6 @@ def _gross_lp(
         A_ub=lift.columns(g) if has_ineq else None,
         b_ub=h if has_ineq else None,
         bounds=list(zip(lift.lower, lift.upper, strict=True)),
-        method="highs",
     )
     if not result.success:
         return None
