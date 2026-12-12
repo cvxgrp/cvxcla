@@ -46,6 +46,9 @@ ARCHIVE = ROOT / "dist" / "cvxcla-replication.zip"
 #: How ``uv export`` writes the repository's cvxcla in ``requirements.txt``.
 LOCAL_CVXCLA = "-e ../"
 
+#: How ``uv export`` may write it on Windows; normalised to :data:`LOCAL_CVXCLA`.
+WINDOWS_CVXCLA = ("-e ..", "-e ..\\")
+
 #: Archive name -> source file, for the files copied into the archive as they are.
 #: ``requirements.txt`` and the cvxcla wheel are added by :func:`main`.
 FILES: dict[str, Path] = {
@@ -69,12 +72,23 @@ def _run(*args: str) -> str:
     return subprocess.run(args, cwd=ROOT, check=True, capture_output=True, text=True).stdout  # noqa: S603  # nosec B603
 
 
+def export_requirements() -> str:
+    """Return the export of ``make_figures.py.lock`` as requirements, the same on every OS.
+
+    On Windows ``uv export`` writes the repository's cvxcla as ``-e ..``; it is
+    written as :data:`LOCAL_CVXCLA` here, so ``requirements.txt`` does not depend
+    on where it was generated.
+    """
+    script = SCRIPT.relative_to(ROOT).as_posix()
+    exported = _run("uv", "export", "--script", script, "--format", "requirements-txt", "--no-hashes", "--frozen")
+    lines = exported.splitlines(keepends=True)
+    return "".join(f"{LOCAL_CVXCLA}\n" if line.rstrip("\r\n") in WINDOWS_CVXCLA else line for line in lines)
+
+
 def write_requirements() -> None:
     """Lock the script's dependencies and export the lock as ``requirements.txt``."""
-    script = str(SCRIPT.relative_to(ROOT))
-    _run("uv", "lock", "--script", script)
-    exported = _run("uv", "export", "--script", script, "--format", "requirements-txt", "--no-hashes", "--frozen")
-    REQUIREMENTS.write_text(exported)
+    _run("uv", "lock", "--script", SCRIPT.relative_to(ROOT).as_posix())
+    REQUIREMENTS.write_text(export_requirements())
 
 
 def check_committed(files: list[Path], also: tuple[str, ...] = PACKAGE) -> None:

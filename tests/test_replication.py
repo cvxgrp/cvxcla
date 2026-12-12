@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import re
 import shutil
-import subprocess  # nosec B404 - runs uv with fixed arguments
 import tomllib
 import zipfile
 from pathlib import Path
@@ -49,6 +48,13 @@ def _requirements() -> dict[str, set[str]]:
     return pins
 
 
+def test_windows_export_is_normalised(monkeypatch):
+    """On Windows, uv writes the local cvxcla as ``-e ..``; requirements.txt always holds ``-e ../``."""
+    for line in build.WINDOWS_CVXCLA:
+        monkeypatch.setattr(build, "_run", lambda *args, line=line: f"# head\n{line}\nnumpy==2.4.6\n")
+        assert build.export_requirements() == "# head\n-e ../\nnumpy==2.4.6\n"
+
+
 def test_cvxcla_comes_from_the_repository():
     """The script takes cvxcla from this repository, unpinned, not from a release."""
     metadata = _metadata()
@@ -72,16 +78,7 @@ def test_requirements_match_the_lock():
     offline. A lock updated without re-exporting, or a hand-edited requirements.txt,
     fails here; ``uv run experiments/build_replication.py`` regenerates both.
     """
-    command = ["uv", "export", "--script", "experiments/make_figures.py"]
-    command += ["--format", "requirements-txt", "--no-hashes", "--frozen"]
-    exported = subprocess.run(  # nosec B603
-        command,
-        cwd=EXPERIMENTS.parent,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    assert exported == (EXPERIMENTS / "requirements.txt").read_text()
+    assert build.export_requirements() == (EXPERIMENTS / "requirements.txt").read_text()
 
 
 def test_requirements_are_fully_pinned():
