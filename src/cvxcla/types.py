@@ -23,17 +23,17 @@ if TYPE_CHECKING:
 import numpy as np
 from numpy.typing import NDArray
 
-from ._labels import as_names, changes, labels, number, short_array, table
+from ._frontier_math import (
+    covariance_matvec,
+    maximum_sharpe,
+    minimum_variance,
+    weights_at_lambda,
+    weights_at_return,
+    weights_at_volatility,
+)
+from ._frontier_view import frontier_figure, frontier_frame, summary_table
+from ._labels import as_names, changes, labels, number, short_array
 from .operators import CovarianceOperator
-
-
-def _covariance_matvec(
-    covariance: NDArray[np.float64] | CovarianceOperator, x: NDArray[np.float64]
-) -> NDArray[np.float64]:
-    """Compute ``Sigma @ x`` for a dense matrix or a ``CovarianceOperator`` backend."""
-    if isinstance(covariance, CovarianceOperator):
-        return covariance.matvec(x)
-    return covariance @ x
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ class FrontierPoint:
             0.0325
 
         """
-        return float(self.weights.T @ _covariance_matvec(covariance, self.weights))
+        return float(self.weights.T @ covariance_matvec(covariance, self.weights))
 
 
 @dataclass(frozen=True)
@@ -332,7 +332,7 @@ class Frontier:
         """Maximal Sharpe ratio on the frontier.
 
         The frontier is piecewise affine in the weights, and on each segment the
-        Sharpe ratio has a closed-form maximiser (see :meth:`_segment_max_sharpe`).
+        Sharpe ratio has a closed-form maximiser (see :func:`cvxcla._frontier_math.segment_max_sharpe`).
         Every segment is scanned, so the result is the exact maximum over the whole
         frontier and relies on no unimodality argument. Points of zero variance,
         where the ratio is undefined, are skipped.
@@ -372,15 +372,7 @@ class Frontier:
             True
 
         """
-        weights = self.weights
-        points = [(float(ratio), w) for ratio, w in zip(self.sharpe_ratio, weights, strict=True)]
-        segments = [self._segment_max_sharpe(w0, w1) for w0, w1 in itertools.pairwise(weights)]
-        candidates = [(ratio, w) for ratio, w in points + segments if not np.isnan(ratio)]
-        if not candidates:
-            msg = "The Sharpe ratio is undefined: no frontier point has positive variance"
-            raise ValueError(msg)
-
-        sharpe, best = max(candidates, key=lambda item: item[0])
+        sharpe, best = maximum_sharpe(self.mean, self.covariance, self.weights, self.sharpe_ratio)
         if sharpe <= 0.0:
             warnings.warn(
                 f"No frontier portfolio has a positive expected return; the maximum Sharpe ratio is {sharpe:.6g}",
@@ -388,58 +380,6 @@ class Frontier:
                 stacklevel=2,
             )
         return sharpe, best
-
-    def _segment_max_sharpe(self, w0: np.ndarray, w1: np.ndarray) -> tuple[float, np.ndarray]:
-        """Closed-form maximum Sharpe ratio on the affine segment between two points.
-
-        Parametrise the segment as ``w(t) = (1 - t) w0 + t w1`` for ``t`` in
-        ``[0, 1]``. The expected return is affine and the variance quadratic in
-        ``t``, so the Sharpe ratio is::
-
-            S(t) = (a0 + a1 t) / sqrt(c0 + c1 t + c2 t**2)
-
-        Its derivative has a *linear* numerator (the ``t**2`` terms cancel), so
-        there is a single stationary point
-        ``t* = (a0 c1 - 2 a1 c0) / (a1 c1 - 2 a0 c2)``. The maximiser over the
-        segment is therefore whichever of ``{0, 1, clamp(t*)}`` yields the largest
-        Sharpe ratio, evaluated in closed form rather than by a bounded line search.
-        A candidate of zero variance is skipped.
-
-        Args:
-            w0: Weights at the ``t = 0`` end of the segment.
-            w1: Weights at the ``t = 1`` end of the segment.
-
-        Returns:
-            Tuple of the maximal Sharpe ratio on the segment and its weights; the
-            ratio is NaN if the variance vanishes at every candidate.
-
-        """
-        delta = w1 - w0
-        sigma_w0 = _covariance_matvec(self.covariance, w0)
-        sigma_delta = _covariance_matvec(self.covariance, delta)
-        a0 = float(self.mean @ w0)
-        a1 = float(self.mean @ delta)
-        c0 = float(w0 @ sigma_w0)
-        c1 = 2.0 * float(w0 @ sigma_delta)
-        c2 = float(delta @ sigma_delta)
-
-        # Candidate positions: the two endpoints and the interior stationary point
-        # (only when it falls strictly inside the segment).
-        candidates = [0.0, 1.0]
-        denominator = a1 * c1 - 2.0 * a0 * c2
-        if denominator != 0.0:
-            t_star = (a0 * c1 - 2.0 * a1 * c0) / denominator
-            if 0.0 < t_star < 1.0:
-                candidates.append(t_star)
-
-        best: tuple[float, np.ndarray] = (np.nan, w0)
-        for t in candidates:
-            variance = c0 + c1 * t + c2 * t * t
-            if variance > 0.0:
-                sharpe = (a0 + a1 * t) / np.sqrt(variance)
-                if np.isnan(best[0]) or sharpe > best[0]:
-                    best = (float(sharpe), w0 + t * delta)
-        return best
 
     @property
     def lambdas(self) -> np.ndarray:
@@ -483,46 +423,23 @@ class Frontier:
             2  0.523256   0.17907    0.203405  0.880359     2  +A
             3         0  0.136674    0.138527  0.986621     3
         """
-        lambdas, returns, volatility, sharpe = self.lambdas, self.returns, self.volatility, self.sharpe_ratio
         weights = self.weights
         held = (np.abs(weights) > 1e-12 * max(1.0, float(np.abs(weights).max(initial=0.0)))).sum(axis=1)
-        rows = []
-        for k, point in enumerate(self):
-            change = ""
-            previous = self.frontier[k - 1] if k > 0 else None
+        columns = (self.lambdas, self.returns, self.volatility, self.sharpe_ratio)
+        return summary_table(len(self.mean), columns, held, self._changes())
+
+    def _changes(self) -> list[str]:
+        """What makes each point a turning point, ``""`` where its predecessor is not one."""
+        moved_at = [""]
+        for previous, point in itertools.pairwise(self.frontier):
+            moved: list[str] = []
             if isinstance(point, TurningPoint) and isinstance(previous, TurningPoint):
                 moved = changes(previous.free, point.free, self.labels)
                 if previous.active_ineq.shape == point.active_ineq.shape:
                     rows_named = [f"[{i}]" for i in range(point.active_ineq.shape[0])]
                     moved += changes(previous.active_ineq, point.active_ineq, rows_named, prefix="g")
-                change = " ".join(moved)
-            rows.append(
-                [
-                    str(k),
-                    number(lambdas[k]),
-                    number(returns[k]),
-                    number(volatility[k]),
-                    number(sharpe[k]),
-                    str(held[k]),
-                    change,
-                ]
-            )
-        header = ["#", "lambda", "return", "volatility", "sharpe", "held", "change"]
-        title = f"Efficient frontier: {len(self)} points, {len(self.mean)} assets"
-        return title + "\n" + table(header, rows, left=1)
-
-    def _segments(self) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
-        """Yield ``(i, w_i, w_{i+1})`` for each adjacent pair, from the maximum-return end."""
-        weights = self.weights
-        for i in range(len(self) - 1):
-            yield i, weights[i], weights[i + 1]
-
-    def _variance_coefficients(self, w0: np.ndarray, w1: np.ndarray) -> tuple[float, float, float]:
-        """Return ``(c0, c1, c2)`` with ``variance((1 - t) w0 + t w1) = c0 + c1 t + c2 t**2``."""
-        delta = w1 - w0
-        sigma_delta = _covariance_matvec(self.covariance, delta)
-        c0 = float(w0 @ _covariance_matvec(self.covariance, w0))
-        return c0, 2.0 * float(w0 @ sigma_delta), float(delta @ sigma_delta)
+            moved_at.append(" ".join(moved))
+        return moved_at[: len(self.frontier)]
 
     def _require_points(self) -> None:
         """Refuse an empty frontier, which has no portfolio to return."""
@@ -558,19 +475,7 @@ class Frontier:
             0.15
         """
         self._require_points()
-        returns = self.returns
-        slack = 1e-12 * max(1.0, float(np.abs(returns).max()))
-        if not returns.min() - slack <= target <= returns.max() + slack:
-            span = f"[{returns.min():.6g}, {returns.max():.6g}]"
-            msg = f"target return {target:.6g} is outside the frontier's range {span}"
-            raise ValueError(msg)
-        for i, w0, w1 in self._segments():
-            r0, r1 = returns[i], returns[i + 1]
-            if min(r0, r1) - slack <= target <= max(r0, r1) + slack and r0 != r1:
-                t = float(np.clip((target - r0) / (r1 - r0), 0.0, 1.0))
-                return np.asarray((1.0 - t) * w0 + t * w1)
-        # The return is flat across the frontier (or it has one point), so any point will do.
-        return np.asarray(self.weights[0])
+        return weights_at_return(self.weights, self.returns, target)
 
     def at_volatility(self, target: float) -> np.ndarray:
         """Return the frontier portfolio with volatility ``target``.
@@ -603,19 +508,7 @@ class Frontier:
         """
         self._require_points()
         lowest = float(np.sqrt(max(self.min_variance[0], 0.0)))
-        highest = float(self.volatility.max())
-        slack = 1e-12 * max(1.0, highest)
-        if not lowest - slack <= target <= highest + slack:
-            msg = f"target volatility {target:.6g} is outside the frontier's range [{lowest:.6g}, {highest:.6g}]"
-            raise ValueError(msg)
-        goal = target * target
-        tol = 1e-12 * max(1.0, goal)
-        for _, w0, w1 in self._segments():
-            hit = _first_crossing(*self._variance_coefficients(w0, w1), goal, tol)
-            if hit is not None:
-                t = float(np.clip(hit, 0.0, 1.0))
-                return np.asarray((1.0 - t) * w0 + t * w1)
-        return np.asarray(self.weights[int(np.argmin(np.abs(self.volatility - target)))])
+        return weights_at_volatility(self.covariance, self.weights, self.volatility, lowest, target)
 
     def at_lambda(self, lamb: float) -> np.ndarray:
         """Return the frontier portfolio at risk-aversion parameter ``lamb``.
@@ -645,22 +538,7 @@ class Frontier:
             True
         """
         self._require_points()
-        lambdas = self.lambdas
-        if np.isnan(lambdas).any():
-            msg = "at_lambda needs the turning points of a traced frontier; this one has points without lambda"
-            raise ValueError(msg)
-        if not lambdas[-1] <= lamb <= lambdas[0]:
-            msg = f"lamb {lamb:.6g} is outside the traced range [{lambdas[-1]:.6g}, {lambdas[0]:.6g}]"
-            raise ValueError(msg)
-        weights = self.weights
-        i = int(np.flatnonzero(lambdas <= lamb)[0])
-        if i == 0 or lambdas[i] == lamb:
-            return np.asarray(weights[i])
-        hi, lo = lambdas[i - 1], lambdas[i]
-        if not np.isfinite(hi):
-            return np.asarray(weights[i])
-        t = (hi - lamb) / (hi - lo)
-        return np.asarray((1.0 - t) * weights[i - 1] + t * weights[i])
+        return weights_at_lambda(self.weights, self.lambdas, lamb)
 
     @property
     def min_variance(self) -> tuple[float, np.ndarray]:
@@ -688,16 +566,7 @@ class Frontier:
             True
         """
         self._require_points()
-        variance = self.variance
-        k = int(np.argmin(variance))
-        best: tuple[float, np.ndarray] = (float(variance[k]), np.asarray(self.weights[k]))
-        for _, w0, w1 in self._segments():
-            c0, c1, c2 = self._variance_coefficients(w0, w1)
-            if c2 > 0.0:
-                t = -c1 / (2.0 * c2)
-                if 0.0 < t < 1.0 and c0 + c1 * t + c2 * t * t < best[0]:
-                    best = (c0 + c1 * t + c2 * t * t, (1.0 - t) * w0 + t * w1)
-        return best
+        return minimum_variance(self.covariance, self.weights, self.variance)
 
     def to_polars(self) -> pl.DataFrame:
         """Return the frontier as a ``polars`` DataFrame, one row per point.
@@ -713,11 +582,6 @@ class Frontier:
             ImportError: If ``polars`` is not installed (``pip install "cvxcla[polars]"``).
             ValueError: If an asset name clashes with one of the frontier's own columns.
         """
-        try:
-            import polars as pl
-        except ImportError as e:
-            msg = 'to_polars requires polars. Install it with: pip install "cvxcla[polars]"'
-            raise ImportError(msg) from e
         columns: dict[str, np.ndarray] = {
             "lambda": self.lambdas,
             "return": self.returns,
@@ -725,13 +589,7 @@ class Frontier:
             "variance": self.variance,
             "sharpe": self.sharpe_ratio,
         }
-        weights = self.weights.reshape(len(self), len(self.mean))
-        clash = set(columns) & set(self.labels)
-        if clash:
-            msg = f"asset names {sorted(clash)} clash with the frontier's own columns"
-            raise ValueError(msg)
-        columns |= {name: weights[:, j] for j, name in enumerate(self.labels)}
-        return pl.DataFrame(columns)
+        return frontier_frame(columns, self.weights.reshape(len(self), len(self.mean)), self.labels)
 
     def plot(self, volatility: bool = False, markers: bool = True, num: int = 50) -> go.Figure:
         """Plot the efficient frontier.
@@ -752,40 +610,10 @@ class Frontier:
             A plotly Figure object that can be displayed or saved.
 
         """
-        try:
-            import plotly.graph_objects as go
-        except ImportError as e:
-            msg = "Plotting requires plotly. Install it with: pip install cvxcla[plot]"
-            raise ImportError(msg) from e
+        curve = self.interpolate(num=num)
 
         def x_of(frontier: Frontier) -> np.ndarray:
             return frontier.volatility if volatility else frontier.variance
 
-        curve = self.interpolate(num=num)
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=x_of(curve), y=curve.returns, mode="lines", name="Efficient Frontier"))
-        if markers:
-            fig.add_trace(go.Scatter(x=x_of(self), y=self.returns, mode="markers", name="Turning points"))
-
-        fig.update_layout(
-            xaxis_title="Expected volatility" if volatility else "Expected variance",
-            yaxis_title="Expected Return",
-        )
-
-        return fig
-
-
-def _first_crossing(c0: float, c1: float, c2: float, goal: float, tol: float) -> float | None:
-    """Return the first ``t`` in ``[0, 1]`` with ``c2 t^2 + c1 t + c0 = goal``, or ``None``.
-
-    The variance along a segment is that quadratic in its position ``t``. Its start counts
-    when it already sits within ``tol`` of ``goal``; a root counts within ``1e-9`` of the
-    interval and of the real line.
-    """
-    if abs(c0 - goal) <= tol:
-        return 0.0
-    if abs(c2) <= tol and abs(c1) <= tol:
-        return None
-    roots = np.atleast_1d(np.roots([c2, c1, c0 - goal]))
-    hits = sorted(float(t.real) for t in roots if abs(t.imag) <= 1e-9 and -1e-9 <= t.real <= 1 + 1e-9)
-    return hits[0] if hits else None
+        points = (x_of(self), self.returns) if markers else None
+        return frontier_figure((x_of(curve), curve.returns), points, volatility)

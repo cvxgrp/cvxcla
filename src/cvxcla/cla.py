@@ -18,290 +18,17 @@ from numpy.typing import NDArray
 from ._builders import ProblemBuilder
 from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_conditioned
 from ._events import roundoff_events_at_zero, segment_events
+from ._face import FaceShift, tied_start
+from ._inputs import check_finite_inputs, check_options, check_shapes, independent_equalities, own_inputs
 from ._kkt import Segment, critical_segment
 from ._labels import as_names
 from ._leverage import LeverageLift, SignedLift, mask_leg_events, tighten_at_minimum_gross
-from ._linalg import DenseOperator
 from ._projection import project_feasible
-from .errors import InfeasibleProblemError
+from ._units import MeanShift, gamma_noise, mean_shift, problem_scales, restore_mean_units
 from .first import classify_vertex, first_turning_point, reject_degenerate_vertex, vertex_partition
 from .operators import DenseCovariance, QuadraticForm
 from .pathtracer import InequalityConstrained, trace
 from .types import Frontier, TurningPoint
-
-# Multiplier intercepts within this many ulps per dimension of the terms that form them are zero.
-_GAMMA_NOISE_ULPS = 100
-
-
-def _independent_equalities(
-    a: NDArray[np.float64], b: NDArray[np.float64]
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Drop the rows of ``A w = b`` that are linear combinations of earlier rows.
-
-    A redundant row leaves the feasible set unchanged but makes every Schur
-    complement of the reduced KKT system singular. Rows are taken in order and kept
-    while they raise the rank; each dropped row must then agree with the kept ones on
-    the right-hand side, or the system is inconsistent.
-
-    Args:
-        a: Equality-constraint matrix (``m x n``).
-        b: Equality-constraint right-hand side (length ``m``).
-
-    Returns:
-        The independent rows ``(a, b)``; the input itself when none is redundant.
-
-    Raises:
-        InfeasibleProblemError: If a dependent row contradicts the rows it depends on.
-    """
-    kept: list[int] = []
-    for i in range(a.shape[0]):
-        if int(np.linalg.matrix_rank(a[[*kept, i]])) > len(kept):
-            kept.append(i)
-    if len(kept) == a.shape[0]:
-        return a, b
-    dropped = [i for i in range(a.shape[0]) if i not in kept]
-    coef = np.linalg.lstsq(a[kept].T, a[dropped].T, rcond=None)[0]
-    scale = 1.0 + float(np.max(np.abs(b), initial=0.0))
-    if np.max(np.abs(coef.T @ b[kept] - b[dropped])) > 1e-9 * scale:  # pragma: no mutate
-        msg = "The equality constraints are inconsistent: a dependent row of A w = b contradicts the others"
-        raise InfeasibleProblemError(msg)
-    return a[kept], b[kept]
-
-
-def _owned(value: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Return a read-only float copy of ``value``, owned by the problem.
-
-    The frontier is traced in the constructor, so an input changed afterwards would
-    leave the stored turning points out of step with the arrays the object exposes
-    (``frontier`` evaluates returns and variances from them). Copying decouples the
-    object from the caller's arrays, and the read-only flag keeps its own copy fixed.
-
-    Args:
-        value: An array-like input (``mean``, a bound, a constraint, a dense covariance).
-
-    Returns:
-        A new, non-writeable ``float64`` array with the same shape and values.
-    """
-    owned = np.array(value, dtype=np.float64, copy=True)
-    owned.setflags(write=False)
-    return owned
-
-
-def _own_inputs(cla: "CLA") -> None:
-    """Replace every array input of ``cla`` by a read-only copy (see :func:`_owned`).
-
-    A ``QuadraticForm`` backend is passed through unchanged: it may hold structured
-    or large data, and keeping it fixed is the backend's responsibility.
-
-    Args:
-        cla: The problem being constructed.
-
-    Raises:
-        TypeError: If the covariance is an operator (it has ``solve_free``) that does
-            not subclass ``QuadraticForm``, such as one built with ``cvx-linalg``.
-    """
-    for name in ("mean", "lower_bounds", "upper_bounds", "a", "b"):
-        object.__setattr__(cla, name, _owned(getattr(cla, name)))  # frozen dataclass
-    for name in ("g", "h", "q"):
-        if getattr(cla, name) is not None:
-            object.__setattr__(cla, name, _owned(getattr(cla, name)))
-    if not isinstance(cla.covariance, QuadraticForm):
-        if hasattr(cla.covariance, "solve_free"):
-            msg = (
-                f"covariance is an operator ({type(cla.covariance).__name__}) but not a "
-                "cvxcla.QuadraticForm: cvxcla no longer depends on cvx-linalg, so a backend "
-                "must subclass cvxcla.QuadraticForm (see cvxcla.operators for the bundled ones)"
-            )
-            raise TypeError(msg)
-        object.__setattr__(cla, "covariance", _owned(cla.covariance))
-
-
-def _check_finite_inputs(cla: "CLA") -> None:
-    """Refuse non-finite data before anything is traced.
-
-    ``mean``, ``a``, ``b``, ``g``, ``h`` and ``q`` must be finite, and the bounds must not be
-    NaN; an infinite bound is allowed (an unbounded box, which the linear program of
-    the first vertex handles). A dense covariance is checked when it is wrapped (see
-    :func:`cvxcla.operators.dense_covariance`); a user-supplied backend is responsible
-    for its own data. Without this check a NaN in ``mean`` traced a meaningless
-    frontier without complaint and an infinite covariance entry failed deep inside
-    the first solve.
-
-    Args:
-        cla: The problem being constructed.
-
-    Raises:
-        ValueError: Naming the first offending input.
-    """
-    inputs = [
-        ("mean", cla.mean),
-        ("a", cla.a),
-        ("b", cla.b),
-        ("g", cla.g_matrix),
-        ("h", cla.h_vector),
-        ("q", cla.q_vector),
-    ]
-    for name, value in inputs:
-        if not np.all(np.isfinite(np.asarray(value, dtype=np.float64))):
-            msg = f"{name} must be finite (no NaN or infinite entries)"
-            raise ValueError(msg)
-    for name, value in [("lower_bounds", cla.lower_bounds), ("upper_bounds", cla.upper_bounds)]:
-        if np.any(np.isnan(np.asarray(value, dtype=np.float64))):
-            msg = f"{name} must not contain NaN (infinite bounds are allowed)"
-            raise ValueError(msg)
-
-
-def _covariance_shape(covariance: NDArray[np.float64] | QuadraticForm) -> tuple[int, ...]:
-    """Return the shape of a dense covariance, or ``(n, n)`` for a ``QuadraticForm`` backend."""
-    if isinstance(covariance, QuadraticForm):
-        return (covariance.n, covariance.n)
-    return np.shape(covariance)
-
-
-def _check_shapes(cla: "CLA") -> None:
-    """Refuse mis-shaped inputs, naming the argument at fault.
-
-    ``n`` is the length of ``mean``. Without this check a mis-shaped input surfaced as
-    a NumPy broadcasting or ``LinAlgError`` deep inside the first solve. ``a`` may be a
-    single row given as a vector, and ``b`` a scalar.
-
-    Args:
-        cla: The problem being constructed.
-
-    Raises:
-        ValueError: If ``mean`` is not a non-empty vector, the covariance is not
-            ``n x n``, a bound does not have ``n`` entries, ``a`` does not have ``n``
-            columns, ``b`` does not match the rows of ``a``, ``g`` does not have ``n``
-            columns, ``h`` does not match the rows of ``g``, or ``q`` does not have
-            ``n`` entries.
-    """
-    _check_mean_and_covariance(cla)
-    _check_bounds_shape(cla)
-    _check_rows(cla)
-
-
-def _check_mean_and_covariance(cla: "CLA") -> None:
-    """Refuse a ``mean`` that is not a non-empty vector, or a covariance that is not ``n x n``."""
-    if cla.mean.ndim != 1 or cla.mean.shape[0] == 0:
-        msg = f"mean must be a non-empty vector of length n, got shape {cla.mean.shape}"
-        raise ValueError(msg)
-    n = cla.dimension
-    shape = _covariance_shape(cla.covariance)
-    if shape != (n, n):
-        msg = f"mean and covariance disagree: mean has {n} entries, so covariance must be {n} x {n}, got shape {shape}"
-        raise ValueError(msg)
-
-
-def _check_bounds_shape(cla: "CLA") -> None:
-    """Refuse a bound that does not have one entry per asset."""
-    n = cla.dimension
-    for name in ("lower_bounds", "upper_bounds"):
-        bound = getattr(cla, name)
-        if bound.shape != (n,):
-            msg = f"{name} must have one entry per asset ({n}), got shape {bound.shape}"
-            raise ValueError(msg)
-
-
-def _check_rows(cla: "CLA") -> None:
-    """Refuse ``a``, ``b``, ``g``, ``h`` or ``q`` of the wrong shape."""
-    n = cla.dimension
-    a = np.atleast_2d(cla.a)
-    if a.ndim != 2 or a.shape[1] != n:
-        msg = f"a must have {n} columns, got shape {cla.a.shape}"
-        raise ValueError(msg)
-    if np.atleast_1d(cla.b).shape != (a.shape[0],):
-        msg = f"b must have one entry per row of a ({a.shape[0]}), got shape {cla.b.shape}"
-        raise ValueError(msg)
-    if cla.g_matrix.shape[1] != n:
-        msg = f"g must have {n} columns, got shape {cla.g_matrix.shape}"
-        raise ValueError(msg)
-    if cla.h_vector.shape[0] != cla.g_matrix.shape[0]:
-        msg = f"h must have {cla.g_matrix.shape[0]} entries, got {cla.h_vector.shape[0]}"
-        raise ValueError(msg)
-    if cla.q_vector.shape != (n,):
-        msg = f"q must have {n} entries, got shape {cla.q_vector.shape}"
-        raise ValueError(msg)
-
-
-def _check_options(cla: "CLA") -> None:
-    """Refuse an invalid ``tol``, ``stop`` or ``leverage``, or ``stop`` with ``leverage``.
-
-    Args:
-        cla: The problem being constructed.
-
-    Raises:
-        ValueError: If ``tol`` is not a positive finite number, ``stop`` is not an
-            asset index, ``leverage`` is not a positive finite number, or ``stop`` is
-            combined with ``leverage``.
-    """
-    n = cla.dimension
-    if not (np.isfinite(cla.tol) and cla.tol > 0):
-        msg = f"tol must be a positive finite number, got {cla.tol}"
-        raise ValueError(msg)
-    if cla.stop is not None and not 0 <= cla.stop < n:
-        msg = f"stop must be an asset index in [0, {n}), got {cla.stop}"
-        raise ValueError(msg)
-    if cla.leverage is None:
-        return
-    if not (np.isfinite(cla.leverage) and cla.leverage > 0):
-        msg = f"leverage must be a positive finite number, got {cla.leverage}"
-        raise ValueError(msg)
-    if cla.stop is not None:
-        msg = "stop is not supported together with leverage"
-        raise ValueError(msg)
-
-
-class _FaceShift(QuadraticForm):
-    """The form ``base + c u u^T``, which agrees with ``base`` on ``u^T w = const`` up to a constant.
-
-    On a face of constant return the shift adds curvature along every direction that changes
-    the return, so a free block that is singular only along such a direction (both legs of a
-    split coefficient, ``e_j+ + e_j-``, under a constant ``-1`` return) is not singular here.
-    Products go through ``base``; a free-block solve forms the free block, which is small.
-
-    Attributes:
-        base: The unshifted form.
-        u: The direction of the shift (the returns).
-        c: Its weight.
-    """
-
-    def __init__(self, base: QuadraticForm, u: NDArray[np.float64], c: float) -> None:
-        """Wrap ``base`` with the shift ``c u u^T``."""
-        self.base = base
-        self.u = u
-        self.c = c
-
-    @property
-    def n(self) -> int:
-        """Dimension of the form."""
-        return int(self.base.n)
-
-    def matvec(self, x: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Return ``(base + c u u^T) x``."""
-        return self.block_matvec(np.arange(self.n), np.arange(self.n), x)
-
-    def block_matvec(self, rows: object, cols: object, v: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Return the ``(rows, cols)`` block of the shifted form applied to ``v``."""
-        rows = np.asarray(rows, dtype=np.intp)
-        cols = np.asarray(cols, dtype=np.intp)
-        v = np.asarray(v, dtype=np.float64)
-        shift = np.multiply.outer(self.c * self.u[rows], self.u[cols] @ v)
-        return np.asarray(self.base.block_matvec(rows, cols, v), dtype=np.float64) + shift
-
-    def _block(self, free: object) -> DenseOperator:
-        """The free block as a dense form."""
-        index = np.asarray(free, dtype=np.intp)
-        return DenseOperator(self.block_matvec(index, index, np.eye(index.size)))
-
-    def solve_free(self, free: object, rhs: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Solve on the free block."""
-        index = np.asarray(free, dtype=np.intp)
-        return np.asarray(self._block(index).solve_free(np.arange(index.size), rhs), dtype=np.float64)
-
-    def rcond_free(self, free: object) -> float:
-        """Reciprocal condition number of the free block."""
-        index = np.asarray(free, dtype=np.intp)
-        return float(self._block(index).rcond_free(np.arange(index.size)))
 
 
 @dataclass(frozen=True)
@@ -469,16 +196,16 @@ class CLA(InequalityConstrained):
         ``FactorCovariance``) never materialise an n x n matrix.
 
         The array inputs are first copied into read-only arrays owned by the object
-        (see :func:`_own_inputs`). Redundant equality rows (a row in the span of the
+        (see :func:`cvxcla._inputs.own_inputs`). Redundant equality rows (a row in the span of the
         others, such as a repeated budget) are then dropped, keeping the earliest independent rows;
         ``a`` and ``b`` then hold the reduced system.
 
         Raises:
-            ValueError: If an input has the wrong shape (see :func:`_check_shapes`),
+            ValueError: If an input has the wrong shape (see :func:`cvxcla._inputs.check_shapes`),
                 ``names`` does not hold one distinct name per asset, ``tol`` or
                 ``leverage`` is not a positive finite number, ``stop`` is not an asset
                 index or is combined with ``leverage``, or an input is not finite (see
-                :func:`_check_finite_inputs`).
+                :func:`cvxcla._inputs.check_finite_inputs`).
             TypeError: If ``names`` is a single string rather than a sequence of them.
             InfeasibleProblemError: If the constraints admit no portfolio, including
                 an equality system whose dependent rows contradict the others.
@@ -487,12 +214,12 @@ class CLA(InequalityConstrained):
             NumericalError: If the trace breaks down numerically.
 
         """
-        _own_inputs(self)
-        _check_shapes(self)
+        own_inputs(self)
+        check_shapes(self)
         object.__setattr__(self, "names", as_names(self.names, self.dimension))
-        _check_finite_inputs(self)
-        _check_options(self)
-        a, b = _independent_equalities(np.atleast_2d(np.asarray(self.a, dtype=np.float64)), np.atleast_1d(self.b))
+        check_finite_inputs(self)
+        check_options(self)
+        a, b = independent_equalities(np.atleast_2d(np.asarray(self.a, dtype=np.float64)), np.atleast_1d(self.b))
         a.setflags(write=False)
         b.setflags(write=False)
         object.__setattr__(self, "a", a)  # frozen dataclass: normalise once, before tracing
@@ -504,27 +231,9 @@ class CLA(InequalityConstrained):
         self._restore_mean_units()
 
     @cached_property
-    def _mean_shift(self) -> tuple[float, float, NDArray[np.float64]]:
-        """Return ``(c, d, r)``: the trace runs on ``(mean - c) / d`` (see :attr:`_traced_mean`).
-
-        When ``1`` lies in the row space of ``A`` (``A^T r = 1``, e.g. a budget row
-        ``1'w = b``), ``1'w`` is the same for every feasible portfolio, so subtracting
-        ``c`` from every return changes the objective by a constant only, and dividing
-        ``mean`` by ``d`` relabels ``lambda`` as ``lambda d``. Centring on the midpoint
-        of ``mean`` and scaling to unit half-range makes the event and held-bound
-        tolerances, which are absolute in ``mean``, see the spread of the returns rather
-        than their level: returns ``0.5 +- 1e-10`` trace like ``+-1`` (issue #967).
-        Without such a row, or with all returns equal, it is the identity ``(0, 1, 0)``.
-        """
-        identity = 0.0, 1.0, np.zeros(self.a.shape[0])
-        ones = np.ones(self.dimension)
-        r = np.asarray(np.linalg.lstsq(self.a.T, ones, rcond=None)[0], dtype=np.float64)
-        if not np.allclose(self.a.T @ r, ones, rtol=0.0, atol=1e-12):  # pragma: no mutate
-            return identity
-        hi, lo = float(np.max(self.mean)), float(np.min(self.mean))
-        if hi == lo:
-            return identity
-        return (hi + lo) / 2, (hi - lo) / 2, r
+    def _mean_shift(self) -> MeanShift:
+        """Return ``(c, d, r)``: the trace runs on ``(mean - c) / d`` (see :func:`cvxcla._units.mean_shift`)."""
+        return mean_shift(self.a, self.mean)
 
     @cached_property
     def _traced_mean(self) -> NDArray[np.float64]:
@@ -535,24 +244,11 @@ class CLA(InequalityConstrained):
         return (self.mean - c) / d
 
     def _restore_mean_units(self) -> None:
-        """Map the turning points traced on :attr:`_traced_mean` back to ``mean``.
-
-        With ``lambda' (mean - c) / d = lambda (mean - c 1)`` the original problem has
-        ``lambda = lambda' / d``, ``eta = eta'`` and ``nu = nu' + lambda c r``; at
-        ``lambda = inf`` the recorded slopes become ``d nu' + c r`` and ``d eta'``.
-        The weights are unchanged.
-        """
-        c, d, r = self._mean_shift
+        """Map the turning points back to ``mean`` (see :func:`cvxcla._units.restore_mean_units`)."""
+        c, d, _ = self._mean_shift
         if c == 0.0 and d == 1.0:
             return
-        restored = []
-        for tp in self.turning_points:
-            if tp.lamb == np.inf:
-                restored.append(replace(tp, nu=d * tp.nu + c * r, eta=d * tp.eta))
-            else:
-                lamb = tp.lamb / d
-                restored.append(replace(tp, lamb=lamb, nu=tp.nu + lamb * c * r))
-        self.turning_points[:] = restored
+        self.turning_points[:] = restore_mean_units(self.turning_points, self._mean_shift)
 
     def _trace_leveraged(self, leverage: float) -> None:
         """Trace the frontier under ``||w||_1 <= leverage`` via the signed lift.
@@ -631,12 +327,7 @@ class CLA(InequalityConstrained):
             self.q_vector,
             self._free_blocks_well_conditioned,
         )
-        lam_scale, mu_scale = self._scales
-        root = float(np.sqrt(np.finfo(np.float64).eps))
-        floor = root * max(lam_scale * mu_scale, float(np.max(np.abs(segment.gamma), initial=0.0)))
-        tied = np.abs(segment.delta) <= root * mu_scale
-        wrong = (segment.at_lower & (segment.gamma < -floor)) | (segment.at_upper & (segment.gamma > floor))
-        return bool(np.any(tied & wrong))
+        return tied_start(segment, *self._scales)
 
     def _face_minimiser(self, first: TurningPoint) -> TurningPoint:
         """The limit of the path at ``lambda = inf`` when the maximum return is attained on a face.
@@ -646,7 +337,7 @@ class CLA(InequalityConstrained):
         that minimises ``w^T Sigma w / 2 - q^T w`` over the face ``mean^T w = mean^T first``. That
         point is the ``lambda = 0`` end of a CLA on the face, traced under a generic tilt so its
         own start is a unique vertex. On the face ``mean^T w`` is constant, so a covariance
-        that is singular there is first shifted by ``c mean mean^T`` (see :class:`_FaceShift`),
+        that is singular there is first shifted by ``c mean mean^T`` (see :class:`cvxcla._face.FaceShift`),
         which changes the face's objective by a constant only. The free set here is the assets strictly inside their
         box at that point, not the face trace's own free set: there the row ``mean^T w`` can
         pin an asset that sits on a bound, which nothing pins here. On the interior assets the
@@ -659,7 +350,7 @@ class CLA(InequalityConstrained):
         covariance = self.covariance_operator
         if not self._free_blocks_well_conditioned:
             lam_scale, mu_scale = self._scales
-            covariance = _FaceShift(covariance, mean, lam_scale / mu_scale)
+            covariance = FaceShift(covariance, mean, lam_scale / mu_scale)
         face = CLA(
             mean=tilt,
             covariance=covariance,
@@ -716,29 +407,8 @@ class CLA(InequalityConstrained):
 
     @cached_property
     def _scales(self) -> tuple[float, float]:
-        """Return ``(lambda_scale, mu_scale)``, the natural units of the problem.
-
-        ``mu_scale`` is ``max |mu|`` and the covariance scale is ``max |Sigma v| / n``
-        over two probes ``v``: the equal-weight portfolio and a fixed pseudo-random
-        sign vector. Products are available for any backend. The second probe guards
-        against a covariance that cancels along ``1``: splitting coefficients into
-        long and short legs (``S^T G S`` with ``S = [I, -I]``) gives ``Sigma 1 = 0``
-        up to round-off, and a round-off scale would set every weight-slope floor
-        astronomically high and suppress the move-to-bound events. For a covariance
-        with mostly positive correlations ``|Sigma 1|`` dominates and the scale is
-        unchanged. Their ratio is the scale of ``lambda``, at which risk and return
-        balance. Both are positively homogeneous: rescaling ``mu`` by ``c`` and
-        ``Sigma`` by ``s`` rescales them by ``c`` and ``s / c``, which is what makes
-        the event tests invariant under a change of units. A zero scale (``mu = 0``
-        or ``Sigma = 0``) falls back to ``1``.
-        """
-        n = self.dimension
-        mu_scale = float(np.max(np.abs(self._traced_mean))) if n else 0.0
-        probes = np.column_stack([np.ones(n), np.random.default_rng(0).choice([-1.0, 1.0], size=n)])
-        cov_scale = float(np.max(np.abs(self.covariance_operator.matvec(probes)))) / n if n else 0.0
-        mu_scale = mu_scale if mu_scale > 0 else 1.0
-        cov_scale = cov_scale if cov_scale > 0 else 1.0
-        return cov_scale / mu_scale, mu_scale
+        """Return ``(lambda_scale, mu_scale)`` (see :func:`cvxcla._units.problem_scales`)."""
+        return problem_scales(self._traced_mean, self.covariance_operator)
 
     @property
     def lambda_scale(self) -> float:
@@ -764,23 +434,8 @@ class CLA(InequalityConstrained):
         return roundoff_events_at_zero(events, segment.gamma, self._gamma_noise(segment))
 
     def _gamma_noise(self, segment: Segment) -> NDArray[np.float64]:
-        """The round-off level of each multiplier intercept ``gamma``.
-
-        ``gamma = Sigma r_alpha + C^T nu_alpha - q`` is a sum of terms that can cancel:
-        when the fit at ``lambda = 0`` makes every gradient vanish (a LASSO with more
-        predictors than observations interpolates, issue #957) the intercepts are pure
-        round-off of terms of size ``|q|``, and their roots scatter around zero on
-        either side. Measured against those terms with the inner-product bound
-        ``n eps``, such an intercept is zero. A genuinely small one is not: an
-        ill-conditioned covariance has intercepts as small as its variances, but they
-        are not the residue of a cancellation (issue #954).
-        """
-        rows = np.vstack([self.a, self.g_matrix[segment.active_ineq]])
-        nu = np.concatenate([segment.nu_alpha, segment.eta_alpha[segment.active_ineq]])
-        sigma_w = np.asarray(self.covariance_operator.matvec(segment.r_alpha), dtype=np.float64)
-        terms = np.abs(sigma_w) + np.abs(rows.T @ nu) + np.abs(self.q_vector)
-        noise: NDArray[np.float64] = _GAMMA_NOISE_ULPS * self.dimension * float(np.finfo(np.float64).eps) * terms
-        return noise
+        """The round-off level of each multiplier intercept (see :func:`cvxcla._units.gamma_noise`)."""
+        return gamma_noise(segment, self.a, self.g_matrix, self.covariance_operator, self.q_vector)
 
     def ends_trace(self, sec: int, direction: int) -> bool:
         """Whether the event ``(sec, direction)`` ends the trace: asset ``stop`` leaving its bound."""
