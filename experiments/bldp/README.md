@@ -24,8 +24,9 @@ The scripts import each other, so keep them in one folder: `bldp_gap.py` uses
 
 ## Run
 
-From the repository root, with [uv](https://docs.astral.sh/uv/). Each script with a
-PEP 723 header gets its pinned dependencies, PyPortfolioOpt among them, on first use:
+From the repository root, with [uv](https://docs.astral.sh/uv/). Each script pins
+its dependencies, cvxcla and PyPortfolioOpt among them, in a PEP 723 header, and
+`uv run` installs them on first use:
 
 ```bash
 uv run experiments/bldp/bldp_gap.py            # n = 20..320, 3 seeds
