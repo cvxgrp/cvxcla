@@ -5,6 +5,63 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [3.0.0] - 2026-12-12
+
+### New Features
+- Add a single-file community benchmark against PyPortfolioOpt (#1005)
+- [**breaking**] Vendor the linear algebra of cvx-linalg, dropping the dependency (#1028)
+- An independent KKT certificate, cvxcla.certify (#1027)
+- [**breaking**] Solve linear programs with highspy, making scipy optional (#1031)
+- Methods for reading a frontier and a LASSO path (#1032)
+
+### Bug Fixes
+- *(types)* Plot the curved frontier, not chords between turning points (#1004)
+- *(benchmark)* Exclude cold start from timings; point results at #1010 (#1011)
+- *(ci)* Exempt scipy from the license scan (#1024)
+- CLA names the argument when an input has the wrong shape (#1026)
+
+### Documentation
+- *(readme)* Point DOI badge at the Zenodo concept DOI (#995)
+- *(comparison)* Purge defect loses only λ labels; add LaTeX article (#869) (#996)
+- *(comparison)* The 39-line KKT CLA as Appendix A, with a test (#998)
+- *(comparison)* Describe the software paper's Appendix C as history (#1000)
+- *(comparison)* Add PDF metadata to the LaTeX article (#1002)
+- *(comparison)* Independent efficiency check; corrected result in abstract (#1003)
+- *(paper)* Clarify problem counts, table totals and cycling runs (#1019)
+- An API reference for every public name (#1034)
+
+### Dependencies
+- *(deps)* Use rhiza's downstream dependabot config (#1018)
+
+### Maintenance
+- Chore(deps)(deps): bump the github-actions group with 9 updates (#993)
+- Chore(deps-dev)(deps-dev): bump the python-dependencies group with 4 updates (#994)
+- *(paper)* Compile comparison.tex and publish PDF to the paper branch (#997)
+- Update rhiza to v1.11.1 (#1001)
+- Chore(deps-dev)(deps-dev): bump the python-dependencies group across 1 directory with 3 updates (#999)
+- Update rhiza to v1.12.0 (#1006)
+- Chore(deps)(deps): bump the github-actions group with 5 updates (#1007)
+- Chore(deps)(deps): bump the python-dependencies group with 3 updates (#1008)
+- Chore(deps-dev)(deps-dev): bump hypothesis (#1013)
+- Chore(deps)(deps): bump step-security/harden-runner (#1012)
+- *(experiments)* Fetch the S&P 500 snapshot with polars-yahoo instead of yfinance (#1014)
+- Chore(deps)(deps): bump the python-dependencies group with 2 updates (#1015)
+- Chore(deps)(deps): bump step-security/harden-runner (#1016)
+- Chore(deps)(deps): bump the python-dependencies group with 3 updates (#1017)
+- Update rhiza to v1.14.0 (#1020)
+- Update rhiza to v1.14.2 (#1021)
+- Skip github.com blob links in the weekly link check (#1022)
+- Update rhiza to v1.14.3 (drop rhiza_sync) (#1023)
+- Chore(deps-dev)(deps-dev): bump the python-dependencies group with 3 updates (#1025)
+- Replace scipy null_space and solve_triangular with NumPy (#1030)
+- *(experiments)* Requirements.txt and a clean replication archive (#1033)
+- *(experiments)* Keep the comparison note's experiments, move the paper's out, drop the rest (#1037)
+- The comparison note and its experiments move to the paper repository (#1038)
+- Flatten the five C-rated complexity blocks in src/ (#1039) (#1041)
+
+### Other Changes
+- Delete fusion1.py (#1036)
+
 ## [2.7.1] - 2026-10-26
 
 ### New Features
