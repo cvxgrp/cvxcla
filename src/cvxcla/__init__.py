@@ -12,6 +12,7 @@ methods to compute and analyze the efficient frontier.
 import importlib.metadata
 
 from .builder import LassoBuilder, ProblemBuilder
+from .certificate import KKTResiduals, certify
 from .cla import CLA
 from .errors import (
     CLAError,
@@ -43,6 +44,7 @@ __all__ = [
     "GramCovariance",
     "IncrementalDenseCovariance",
     "InfeasibleProblemError",
+    "KKTResiduals",
     "Lasso",
     "LassoBuilder",
     "NumericalError",
@@ -50,6 +52,7 @@ __all__ = [
     "ProblemBuilder",
     "ProjectionError",
     "QuadraticForm",
+    "certify",
     "trace",
 ]
 
