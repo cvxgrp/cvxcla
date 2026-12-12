@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
+import subprocess  # nosec B404 - runs uv with fixed arguments
 import tomllib
 import zipfile
 from pathlib import Path
@@ -47,6 +49,26 @@ def test_requirements_match_the_script():
     requirements = _requirements()
     for name, version in _script_pins().items():
         assert requirements.get(name.lower()) == {version}, name
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+def test_requirements_match_the_lock():
+    """requirements.txt is exactly the export of make_figures.py.lock.
+
+    ``--frozen`` reads the lock as it is, without resolving anything, so this runs
+    offline. A lock updated without re-exporting, or a hand-edited requirements.txt,
+    fails here; ``uv run experiments/build_replication.py`` regenerates both.
+    """
+    command = ["uv", "export", "--script", "experiments/make_figures.py"]
+    command += ["--format", "requirements-txt", "--no-hashes", "--frozen"]
+    exported = subprocess.run(  # nosec B603
+        command,
+        cwd=EXPERIMENTS.parent,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert exported == (EXPERIMENTS / "requirements.txt").read_text()
 
 
 def test_requirements_are_fully_pinned():
