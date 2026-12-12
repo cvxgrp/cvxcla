@@ -38,8 +38,11 @@ despite living under `tests/`.
 - `src/cvxcla/` — the library. Modules: `cla.py` (the CLA solver), `lasso.py`,
   the `operators/` package (`_core.py` — the `QuadraticForm`/`CovarianceOperator`
   protocols plus the `cross`/`bordered_solve` helpers; `builders.py` — factory
-  functions that wrap the `cvx.linalg` operators, `DenseOperator`/`GramOperator`/
-  `FactorOperator`, as covariance/quadratic-form backends), `_builders.py`
+  functions that wrap the `_linalg` operators, `DenseOperator`/`GramOperator`/
+  `FactorOperator`, as covariance/quadratic-form backends), `_linalg/` (the
+  operator protocol `SymmetricOperator`, its four backends, `bordered_solve` and
+  `AffineProjection`, vendored once from cvx-linalg 1.1.4 and maintained here; it
+  no longer tracks upstream, and its tests are in `tests/linalg/`), `_builders.py`
   (the `ProblemBuilder`/`LassoBuilder` fluent builders; `builder.py` is its
   public re-export), `types.py`, `errors.py` (the public exceptions, e.g.
   `ProjectionError`), `pathtracer.py`, `first.py` (first turning point), `__init__.py`.

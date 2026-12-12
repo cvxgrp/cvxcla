@@ -1,10 +1,10 @@
 """Tests for the cvxcla operator layer: builders, helpers, and CLA integration.
 
 The operator numerics -- block products, free-block solves (Cholesky, Woodbury,
-maintained inverse) and the reciprocal-condition check -- live in ``cvx.linalg``
-and are tested there. Here we test only what cvxcla adds: builders that assemble
-the right ``cvx.linalg`` operator from CLA / LASSO inputs, the ``cross`` and
-``bordered_solve`` helpers, and that the CLA runs on a ``cvx.linalg`` operator
+maintained inverse) and the reciprocal-condition check -- live in ``cvxcla._linalg``,
+vendored from cvx-linalg, and are tested in ``tests/linalg``. Here we test only what
+cvxcla adds on top: builders that assemble the right operator from CLA / LASSO inputs,
+the ``cross`` and ``bordered_solve`` helpers, and that the CLA runs on an operator
 identically to a raw matrix.
 """
 
@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from cvx.linalg import DenseOperator, FactorOperator, GramOperator, IncrementalDenseOperator, SymmetricOperator
 
 from cvxcla import (
     CLA,
@@ -22,6 +21,7 @@ from cvxcla import (
     GramCovariance,
     IncrementalDenseCovariance,
 )
+from cvxcla._linalg import DenseOperator, FactorOperator, GramOperator, IncrementalDenseOperator, SymmetricOperator
 from cvxcla.operators import (
     bordered_solve,
     cross,
@@ -194,7 +194,7 @@ def test_bordered_solve_with_constraint() -> None:
 
 
 class TestCLAWithOperator:
-    """CLA accepts a cvx-linalg operator backend in place of a raw matrix."""
+    """CLA accepts an operator backend in place of a raw matrix."""
 
     @pytest.fixture
     def problem(self) -> dict:

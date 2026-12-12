@@ -18,7 +18,6 @@ classifiers = [
 dependencies = [
     "numpy>=2.0.0",
     "scipy>=1.11",
-    "cvx-linalg>=1.1.1",
 ]
 
 authors = [{name = "Thomas Schmelzer", email = "thomas.schmelzer@gmail.com"}]
@@ -38,8 +37,8 @@ Repository = "https://github.com/cvxgrp/cvxcla"
 dev = [
     "loguru==0.8.0",
     "mosek==11.2.9",
-    "marimo==0.25.2",
-    "pandas==3.1.1",
+    "marimo==0.26.0",
+    "pandas==3.1.2",
     # Portfolio analytics for the notebooks/experiments: turns a frontier
     # portfolio's realised return series into stats and plots. Never imported
     # from src/, hence dev-only.
@@ -154,7 +153,6 @@ license_ignore_packages = ["scipy"]
 DEP002 = ["kaleido"]
 
 [tool.deptry.package_module_name_map]
-cvx-linalg = "cvx"
 numpy = "numpy"
 plotly = "plotly"
 kaleido = "kaleido"
