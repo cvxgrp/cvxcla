@@ -14,11 +14,36 @@ theme:
   logo: https://jebel-quant.github.io/rhiza/assets/rhiza-logo.svg
   favicon: https://jebel-quant.github.io/rhiza/assets/rhiza-logo.svg
 
+# The plugin list replaces the one in docs/mkdocs-base.yml (lists are not
+# merged), so it restates that file's mkdocstrings options and adds `paths`:
+# the package lives in src/, which mkdocstrings does not search by default.
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_source: true
+            show_root_heading: true
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+
 nav:
   - Home: index.md
   - Reading the results: results.md
   - Factor backend: factor.md
   - Custom backends: custom-backend.md
+  - API reference:
+    - Overview: api/index.md
+    - Efficient frontier: api/cla.md
+    - Results: api/results.md
+    - LASSO path: api/lasso.md
+    - Optimality certificate: api/certificate.md
+    - Covariance backends: api/backends.md
+    - Errors: api/errors.md
+    - Path tracer: api/pathtracer.md
   - Notebooks:
     - CLA: notebooks/cla.html
     - Factor: notebooks/factor.html
