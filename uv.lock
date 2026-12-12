@@ -151,9 +151,7 @@ scipy = [
 [package.dev-dependencies]
 dev = [
     { name = "jquantstats" },
-    { name = "loguru" },
     { name = "marimo" },
-    { name = "mosek" },
     { name = "pandas" },
     { name = "polars" },
 ]
@@ -178,9 +176,7 @@ provides-extras = ["plot", "polars", "scipy"]
 [package.metadata.requires-dev]
 dev = [
     { name = "jquantstats", specifier = "==0.13.1" },
-    { name = "loguru", specifier = "==0.8.0" },
     { name = "marimo", specifier = "==0.26.0" },
-    { name = "mosek", specifier = "==11.2.9" },
     { name = "pandas", specifier = "==3.1.2" },
     { name = "polars", specifier = "==1.44.2" },
 ]
@@ -477,19 +473,6 @@ wheels = [
 ]
 
 [[package]]
-name = "loguru"
-version = "0.8.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "colorama", marker = "sys_platform == 'win32'" },
-    { name = "win32-setctime", marker = "sys_platform == 'win32'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/61/ce/b5bb93d4d9fc7a067f69140b3bb3782f6ad6360bc76e99b6e3d386cb1320/loguru-0.8.0.tar.gz", hash = "sha256:fb3e4623288e37700a0577f6e0ce776cc1860b5d95c657d67f07a2476b304867", size = 71232, upload-time = "2026-11-11T18:50:26.248Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/c8/00/9ee7c8da7342b1a5524bca9d036f89e7d1d1e5a6345c9623763eeeac941f/loguru-0.8.0-py3-none-any.whl", hash = "sha256:e0fba09d6f76ba2d2f4bd1757122942f5a670c702e988b5efaeab99dacba0069", size = 69409, upload-time = "2026-11-11T18:50:24.148Z" },
-]
-
-[[package]]
 name = "marimo"
 version = "0.26.0"
 source = { registry = "https://pypi.org/simple" }
@@ -600,20 +583,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fb/df/5bd7a48c256faecd1d36edc13133e51397e41b73bb77e1a69deab746ebac/markupsafe-3.0.3-cp314-cp314t-win32.whl", hash = "sha256:915c04ba3851909ce68ccc2b8e2cd691618c4dc4c4232fb7982bca3f41fd8c3d", size = 14819, upload-time = "2025-09-27T18:37:26.285Z" },
     { url = "https://files.pythonhosted.org/packages/1a/8a/0402ba61a2f16038b48b39bccca271134be00c5c9f0f623208399333c448/markupsafe-3.0.3-cp314-cp314t-win_amd64.whl", hash = "sha256:4faffd047e07c38848ce017e8725090413cd80cbc23d86e55c587bf979e579c9", size = 15426, upload-time = "2025-09-27T18:37:27.316Z" },
     { url = "https://files.pythonhosted.org/packages/70/bc/6f1c2f612465f5fa89b95bead1f44dcb607670fd42891d8fdcd5d039f4f4/markupsafe-3.0.3-cp314-cp314t-win_arm64.whl", hash = "sha256:32001d6a8fc98c8cb5c947787c5d08b0a50663d139f1305bac5885d98d9b40fa", size = 14146, upload-time = "2025-09-27T18:37:28.327Z" },
-]
-
-[[package]]
-name = "mosek"
-version = "11.2.9"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4d/19/7586cadab5e8cc76ea75fec996ba62779da06bb8fc6d03df09d1ef5fb80b/mosek-11.2.9-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:aa43e0858b88afd2ecfb4928881f790ca58233992ce59f0939e149646bc1eb28", size = 8793019, upload-time = "2026-11-20T11:08:42.254Z" },
-    { url = "https://files.pythonhosted.org/packages/9f/fc/1f73bdbe7b8611c511e4d0efeaac8fb7412989f8bf218e1a6bd74bb97c73/mosek-11.2.9-cp39-abi3-manylinux2014_x86_64.whl", hash = "sha256:1e17d0fa51ff7f5fd97ba05eba2ed82d9b03e9b02ddb9d9ff3b4a3b4ef338d7a", size = 15365388, upload-time = "2026-11-20T11:08:45.082Z" },
-    { url = "https://files.pythonhosted.org/packages/8b/d1/8719deaf17b3450941b85b62fe1e827e6ad885d3a8d2263c3d4abab04d7f/mosek-11.2.9-cp39-abi3-manylinux_2_27_aarch64.whl", hash = "sha256:65282e30216c47293bff6d39f26786478372949e76943e64079c2902750b1a59", size = 9909653, upload-time = "2026-11-20T11:08:47.92Z" },
-    { url = "https://files.pythonhosted.org/packages/01/27/b5bd5a307cc86a7fcdd4e7c9f8fe72890f23a2e3154ec9a3eab077469e32/mosek-11.2.9-cp39-abi3-win_amd64.whl", hash = "sha256:7b5cb0e4efba4aedac15c5e148ac6976430bbedd0d67d39a9dd2570002d4c1c9", size = 11205992, upload-time = "2026-11-20T11:08:50.359Z" },
 ]
 
 [[package]]
@@ -1414,13 +1383,4 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a5/8f/aea9c71cc92bf9b6cc0f7f70df8f0b420636b6c96ef4feee1e16f80f75dd/websockets-16.0-pp311-pypy311_pp73-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:0298d07ee155e2e9fda5be8a9042200dd2e3bb0b8a38482156576f863a9d457c", size = 176968, upload-time = "2026-01-10T09:23:41.031Z" },
     { url = "https://files.pythonhosted.org/packages/9a/3f/f70e03f40ffc9a30d817eef7da1be72ee4956ba8d7255c399a01b135902a/websockets-16.0-pp311-pypy311_pp73-win_amd64.whl", hash = "sha256:a653aea902e0324b52f1613332ddf50b00c06fdaf7e92624fbf8c77c78fa5767", size = 178735, upload-time = "2026-01-10T09:23:42.259Z" },
     { url = "https://files.pythonhosted.org/packages/6f/28/258ebab549c2bf3e64d2b0217b973467394a9cea8c42f70418ca2c5d0d2e/websockets-16.0-py3-none-any.whl", hash = "sha256:1637db62fad1dc833276dded54215f2c7fa46912301a24bd94d45d46a011ceec", size = 171598, upload-time = "2026-01-10T09:23:45.395Z" },
-]
-
-[[package]]
-name = "win32-setctime"
-version = "1.2.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/b3/8f/705086c9d734d3b663af0e9bb3d4de6578d08f46b1b101c2442fd9aecaa2/win32_setctime-1.2.0.tar.gz", hash = "sha256:ae1fdf948f5640aae05c511ade119313fb6a30d7eabe25fef9764dca5873c4c0", size = 4867, upload-time = "2024-12-07T15:28:28.314Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/e1/07/c6fe3ad3e685340704d314d765b7912993bcb8dc198f0e7a89382d37974b/win32_setctime-1.2.0-py3-none-any.whl", hash = "sha256:95d644c4e708aba81dc3704a116d8cbc974d70b3bdb8be1d150e36be6e9d1390", size = 4083, upload-time = "2024-12-07T15:28:26.465Z" },
 ]

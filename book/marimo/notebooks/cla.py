@@ -153,8 +153,7 @@ def _():
 
     These are *in-sample* numbers -- the same history produced the estimates the
     optimiser used -- so read the table as a description of the frontier, not as
-    a backtest. `experiments/frontier_stats.py` runs the out-of-sample version
-    on real S&P 500 data.
+    a backtest.
     """
     )
     return

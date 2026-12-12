@@ -22,7 +22,7 @@ once for *every* candidate blocked asset (a Python loop) --- O(n) dense inverses
 per turning point. That structure, not a lack of numpy, is why it scales steeply.
 
 Usage:
-    uv run python experiments/inverse_cla.py        # verify both modes vs cvxcla
+    uv run python experiments/bldp/inverse_cla.py        # verify both modes vs cvxcla
 """
 
 from __future__ import annotations

@@ -62,16 +62,14 @@ returns → Marchenko–Pastur threshold → factors → exact frontier.
 
 ## Benchmark
 
-Full frontier (all turning points) of random long-only factor-model problems,
-$k = n/20$, budget constraint, run with `experiments/factor_benchmark.py`
-(Apple Silicon, single seed; the dense column wraps the same problem in a
-plain `numpy` matrix):
+Figure 2 and Table 1 of the paper time the full frontier with the dense and the
+factor backend as the problem grows, and Figure 3 and Table 2 as the factor rank
+grows. Both come from the paper's replication script:
 
-| n | k | turning points | dense (s) | factor (s) | speedup |
-|---:|---:|---:|---:|---:|---:|
-| 500 | 25 | 505 | 0.42 | 0.08 | 5x |
-| 2000 | 100 | 2051 | 31.90 | 1.34 | 24x |
-| 5000 | 250 | 5166 | 726.72 | 20.08 | 36x |
+```bash
+uv run experiments/cla/make_figures.py scaling        # dense vs factor, n up to 2560
+uv run experiments/cla/make_figures.py rank-scaling   # factor rank at fixed n
+```
 
 At $n = 20{,}000$, $k = 100$ the dense path would need 3.2 GB for the
 covariance alone; the factor backend traces a frontier at that size in a

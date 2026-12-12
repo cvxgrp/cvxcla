@@ -19,13 +19,13 @@ r"""Figures and numerical checks for the CLA paper.
 One self-contained, seeded entry point that reproduces every figure and every
 numerical check in the cvxcla paper. A small Typer CLI selects which
 artefact to build; with no argument it asks interactively. The S&P 500 input is
-the frozen snapshot committed at ``experiments/data/sp500_pct_returns.parquet``,
+the frozen snapshot committed at ``experiments/cla/data/sp500_pct_returns.parquet``,
 so the data-driven steps reproduce deterministically and offline.
 
-    uv run experiments/make_figures.py            # choose interactively
-    uv run experiments/make_figures.py all         # every figure + every check
-    uv run experiments/make_figures.py all --quick # skip the slow scaling sweeps
-    uv run experiments/make_figures.py frontier    # just one figure
+    uv run experiments/cla/make_figures.py            # choose interactively
+    uv run experiments/cla/make_figures.py all         # every figure + every check
+    uv run experiments/cla/make_figures.py all --quick # skip the slow scaling sweeps
+    uv run experiments/cla/make_figures.py frontier    # just one figure
 
 Targets (artefact in parentheses):
 
@@ -1299,7 +1299,7 @@ def figure_degeneracy(out_dir: Path) -> None:
 
 
 # ======================================================================================
-# Check: validate-exact (from validate_exact.py)
+# Check: validate-exact
 # ======================================================================================
 _VEXACT_N_ASSETS = 40
 
@@ -1351,7 +1351,7 @@ def check_validate_exact(out_dir: Path) -> None:  # noqa: ARG001 - the shared ru
 
 
 # ======================================================================================
-# Check: validate-constraints (from validate_constraints.py)
+# Check: validate-constraints
 # ======================================================================================
 _VCON_N_ASSETS = 30
 _VCON_N_FACTORS = 4
@@ -1507,7 +1507,7 @@ def check_validate_constraints(out_dir: Path) -> None:  # noqa: ARG001 - the sha
 
 
 # ======================================================================================
-# Check: tie-degeneracy (from tie_degeneracy.py)
+# Check: tie-degeneracy
 # ======================================================================================
 _TIE_SIZES = [20, 60, 120, 240]
 _TIE_SEEDS = range(8)

@@ -279,12 +279,12 @@ All experiments use PyPortfolioOpt~1.6.0 and numpy~2.4.6 (Accelerate) on
 Python~3.12, on an Apple M4 Pro. Each is a single script in the \cvxcla{}
 repository that pins its dependencies:
 \begin{itemize}
-  \item \repofile{experiments/bldp_gap.py}: runtime decomposition;
-  \item \repofile{experiments/bldp_agree.py}: correctness;
-  \item \repofile{experiments/bldp_fair.py}: runtime on BLdP's own problem
+  \item \repofile{experiments/bldp/bldp_gap.py}: runtime decomposition;
+  \item \repofile{experiments/bldp/bldp_agree.py}: correctness;
+  \item \repofile{experiments/bldp/bldp_fair.py}: runtime on BLdP's own problem
     class;
-  \item \repofile{experiments/markowitz_todd.py}: BLdP's own example;
-  \item \repofile{experiments/inverse_cla.py}: a minimal vectorised CLA, used
+  \item \repofile{experiments/bldp/markowitz_todd.py}: BLdP's own example;
+  \item \repofile{experiments/bldp/inverse_cla.py}: a minimal vectorised CLA, used
     to separate the effect of the algorithm's formulation from that of
     \cvxcla{}'s design.
 \end{itemize}

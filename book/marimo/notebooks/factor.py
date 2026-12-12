@@ -150,8 +150,6 @@ def _():
     standard normal rather than at a realistic return magnitude, so the
     return-, Sharpe- and drawdown-based metrics jQuantStats also offers would
     be measuring the simulation's conventions rather than the frontier.
-    `experiments/frontier_stats.py` reads those metrics off real S&P 500 data
-    instead.
     """
     )
     return

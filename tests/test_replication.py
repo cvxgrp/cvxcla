@@ -12,11 +12,12 @@ from pathlib import Path
 
 import pytest
 
-EXPERIMENTS = Path(__file__).resolve().parents[1] / "experiments"
+ROOT = Path(__file__).resolve().parents[1]
+EXPERIMENTS = ROOT / "experiments" / "cla"
 
 
 def _load_builder():
-    """Import ``experiments/build_replication.py`` as a module."""
+    """Import ``experiments/cla/build_replication.py`` as a module."""
     spec = importlib.util.spec_from_file_location("build_replication", EXPERIMENTS / "build_replication.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -57,13 +58,13 @@ def test_requirements_match_the_lock():
 
     ``--frozen`` reads the lock as it is, without resolving anything, so this runs
     offline. A lock updated without re-exporting, or a hand-edited requirements.txt,
-    fails here; ``uv run experiments/build_replication.py`` regenerates both.
+    fails here; ``uv run experiments/cla/build_replication.py`` regenerates both.
     """
-    command = ["uv", "export", "--script", "experiments/make_figures.py"]
+    command = ["uv", "export", "--script", "experiments/cla/make_figures.py"]
     command += ["--format", "requirements-txt", "--no-hashes", "--frozen"]
     exported = subprocess.run(  # nosec B603
         command,
-        cwd=EXPERIMENTS.parent,
+        cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,

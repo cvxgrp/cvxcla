@@ -4,11 +4,11 @@
 # ///
 """Build the replication archive for the cvxcla paper.
 
-    uv run experiments/build_replication.py
+    uv run experiments/cla/build_replication.py
 
 Two steps, both reproducible:
 
-1. Regenerate ``experiments/requirements.txt`` from the dependencies pinned in the
+1. Regenerate ``experiments/cla/requirements.txt`` from the dependencies pinned in the
    inline (PEP 723) metadata of ``make_figures.py``: ``uv lock --script`` resolves
    them into ``make_figures.py.lock``, and ``uv export`` writes that resolution as a
    plain requirements file, so a reader can ``pip install -r requirements.txt``
@@ -31,7 +31,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = HERE.parents[1]
 SCRIPT = HERE / "make_figures.py"
 REQUIREMENTS = HERE / "requirements.txt"
 ARCHIVE = ROOT / "dist" / "cvxcla-replication.zip"
