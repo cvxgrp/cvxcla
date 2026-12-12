@@ -33,10 +33,8 @@ from itertools import pairwise
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import lstsq as _scipy_lstsq  # type: ignore[import-untyped]
-from scipy.linalg import null_space
-from scipy.optimize import linprog  # type: ignore[import-untyped]
 
+from ._lp import linprog
 from .cla import CLA
 from .operators import QuadraticForm
 
@@ -123,16 +121,21 @@ class KKTResiduals:
 
 
 def _lstsq(matrix: NDArray[np.float64], rhs: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Least squares by NumPy's SVD driver, or by SciPy's QR driver if that SVD does not converge.
+    """Minimum-norm least-squares solution of ``matrix @ x = rhs``."""
+    return np.asarray(np.linalg.lstsq(matrix, rhs, rcond=None)[0], dtype=np.float64)
 
-    LAPACK's divide-and-conquer SVD occasionally fails on a nearly rank-deficient matrix,
-    such as hundreds of active rows over few free weights; the QR route solves the same
-    problem without an SVD.
+
+def _null_space(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Orthonormal basis of the null space of ``matrix``, from its SVD.
+
+    A singular value counts as zero below ``max(s) * eps * max(rows, cols)``, the
+    threshold of ``scipy.linalg.null_space``; the basis is the matching rows of ``V^T``.
     """
-    try:
-        return np.asarray(np.linalg.lstsq(matrix, rhs, rcond=None)[0], dtype=np.float64)
-    except np.linalg.LinAlgError:  # pragma: no cover - LAPACK-dependent
-        return np.asarray(_scipy_lstsq(matrix, rhs, lapack_driver="gelsy")[0], dtype=np.float64)
+    rows, cols = matrix.shape
+    _, s, vt = np.linalg.svd(matrix, full_matrices=True)
+    tol = (s.max() if s.size else 0.0) * np.finfo(np.float64).eps * max(rows, cols)
+    rank = int(np.sum(s > tol))
+    return np.asarray(vt[rank:].T, dtype=np.float64)
 
 
 def _vertex_multipliers(
@@ -154,7 +157,7 @@ def _vertex_multipliers(
     k = rows.shape[0]
     if free.any():
         base = _lstsq(rows[:, free].T, -grad[free])
-        basis = np.asarray(null_space(rows[:, free].T), dtype=np.float64)
+        basis = _null_space(rows[:, free].T)
     else:
         base, basis = np.zeros(k), np.eye(k)
     blocked = at_lower | at_upper
@@ -170,7 +173,6 @@ def _vertex_multipliers(
             A_ub=np.hstack([-slope, np.ones((len(offset), 1))]),
             b_ub=offset,
             bounds=[(None, None)] * q + [(None, scale)],
-            method="highs",
         )
         if lp.status == 0:
             z = np.asarray(lp.x[:q], dtype=np.float64)
