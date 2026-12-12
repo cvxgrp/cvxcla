@@ -44,7 +44,9 @@ despite living under `tests/`.
   `AffineProjection`, vendored once from cvx-linalg 1.1.4 and maintained here; it
   no longer tracks upstream, and its tests are in `tests/linalg/`), `_builders.py`
   (the `ProblemBuilder`/`LassoBuilder` fluent builders; `builder.py` is its
-  public re-export), `types.py`, `errors.py` (the public exceptions, e.g.
+  public re-export), `types.py` (the result types: `Frontier` with its `summary`,
+  `at_return`/`at_volatility`/`at_lambda`, `min_variance` and `to_polars`; the
+  shared naming and table helpers are in `_labels.py`), `errors.py` (the public exceptions, e.g.
   `ProjectionError`), `pathtracer.py`, `first.py` (first turning point), `__init__.py`.
   The per-turning-point numeric kernels are factored out of `cla.py` into pure
   private modules: `_kkt.py` (`active_set`/`solve_kkt`, composed with the

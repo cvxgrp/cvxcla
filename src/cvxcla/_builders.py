@@ -22,7 +22,7 @@ Anything the explicit constructor cannot trace, the builder cannot express eithe
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Generic, TypeVar
 
 import numpy as np
@@ -164,6 +164,7 @@ class ProblemBuilder(Generic[SolverT]):
         self._g_blocks: list[NDArray[np.float64]] = []
         self._h_blocks: list[NDArray[np.float64]] = []
         self._leverage: float | None = None
+        self._names: Sequence[str] | None = None
 
     @property
     def _n(self) -> int:
@@ -298,6 +299,18 @@ class ProblemBuilder(Generic[SolverT]):
         self._leverage = float(limit)
         return self
 
+    def names(self, names: Sequence[str]) -> ProblemBuilder[SolverT]:
+        """Name the assets, one distinct string each, for summaries and tables.
+
+        Args:
+            names: The names, in the order of the entries of ``mean``.
+
+        Returns:
+            ``self``, for chaining.
+        """
+        self._names = names
+        return self
+
     def trace(self) -> SolverT:
         """Assemble the pieces, build the ``CLA``, and run the full trace.
 
@@ -326,6 +339,7 @@ class ProblemBuilder(Generic[SolverT]):
             g=g,
             h=h,
             leverage=self._leverage,
+            names=self._names,
         )
 
     def _resolved_bounds(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -391,6 +405,7 @@ class LassoBuilder(Generic[SolverT]):
         self._lower: NDArray[np.float64] | None = None
         self._upper: NDArray[np.float64] | None = None
         self._nonneg = False
+        self._names: Sequence[str] | None = None
 
     def non_negative(self) -> LassoBuilder[SolverT]:
         """Restrict the coefficients to ``beta >= 0`` (the non-negative LASSO).
@@ -481,6 +496,18 @@ class LassoBuilder(Generic[SolverT]):
         self._upper = None if upper is None else np.asarray(upper, dtype=np.float64)
         return self
 
+    def names(self, names: Sequence[str]) -> LassoBuilder[SolverT]:
+        """Name the features, one distinct string each, for summaries and tables.
+
+        Args:
+            names: The names, in the order of the columns of ``x``.
+
+        Returns:
+            ``self``, for chaining.
+        """
+        self._names = names
+        return self
+
     def trace(self) -> SolverT:
         """Assemble the pieces, build the ``Lasso``, and trace the full path.
 
@@ -492,5 +519,14 @@ class LassoBuilder(Generic[SolverT]):
         a = np.vstack(self._a_blocks) if self._a_blocks else None
         b = np.concatenate(self._b_blocks) if self._b_blocks else None
         return self._solver(
-            x=self.x, y=self.y, g=g, h=h, a=a, b=b, lower=self._lower, upper=self._upper, nonneg=self._nonneg
+            x=self.x,
+            y=self.y,
+            g=g,
+            h=h,
+            a=a,
+            b=b,
+            lower=self._lower,
+            upper=self._upper,
+            nonneg=self._nonneg,
+            names=self._names,
         )

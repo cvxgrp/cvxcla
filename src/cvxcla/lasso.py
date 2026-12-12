@@ -56,15 +56,18 @@ Event families, mirroring the CLA's "move to / leave a bound":
 
 from __future__ import annotations
 
+import itertools
 from bisect import bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ._builders import LassoBuilder
+from ._labels import as_names, changes, labels, number, short_array, table
 from ._lasso import LassoSegment, LassoState, scan_events, solve_segment
 from ._lasso_bounded import bounded_path
 from ._lasso_cla import equality_path
@@ -77,6 +80,9 @@ from ._lasso_validate import (
 )
 from .operators import DenseCovariance, GramCovariance, QuadraticForm
 from .pathtracer import InequalityConstrained, trace
+
+if TYPE_CHECKING:
+    import polars as pl
 
 
 @dataclass(frozen=True)
@@ -93,6 +99,13 @@ class Breakpoint:
     lam: float
     beta: NDArray[np.float64]
     active: NDArray[np.bool_]
+
+    def __repr__(self) -> str:
+        """Show the penalty, the support and the coefficients, eliding the middle of long vectors."""
+        return (
+            f"Breakpoint(lam={number(self.lam)}, active={short_array(np.flatnonzero(self.active))}, "
+            f"beta={short_array(self.beta)})"
+        )
 
 
 @dataclass
@@ -157,6 +170,9 @@ class Lasso(InequalityConstrained):
             (``-inf`` for none, ``0`` for ``beta_j >= 0``).
         upper: Optional per-coefficient upper bounds ``(n,)``, each ``>= 0``
             (``inf`` for none, ``0`` for ``beta_j <= 0``).
+        names: Optional feature names, one distinct string per column of ``x``.
+            They label the features in :meth:`summary` and :meth:`to_polars`;
+            ``None`` (the default) labels them by index.
     """
 
     x: NDArray[np.float64] | None = None
@@ -173,6 +189,7 @@ class Lasso(InequalityConstrained):
     b: NDArray[np.float64] | None = None  # pragma: no mutate
     lower: NDArray[np.float64] | None = None  # pragma: no mutate
     upper: NDArray[np.float64] | None = None  # pragma: no mutate
+    names: Sequence[str] | None = None
 
     def __post_init__(self) -> None:
         """Validate shapes and trace the full LASSO path.
@@ -181,13 +198,16 @@ class Lasso(InequalityConstrained):
             ValueError: If ``x`` is not 2d, ``y``'s length does not match ``x``, the
                 constraint shapes are inconsistent, an ``h`` entry is in ``(0, tol]``,
                 a bound excludes ``beta_j = 0`` (pass it as a row of ``G beta <= h``
-                instead), or the CLA cannot trace the problem.
+                instead), ``names`` does not hold one distinct name per feature, or
+                the CLA cannot trace the problem.
+            TypeError: If ``names`` is a single string rather than a sequence of them.
         """
         if self.quad_form is not None or self.linear is not None:
             self.linear = validate_operator_inputs(self.quad_form, self.linear, self.x, self.y)
         else:
             validate_design_inputs(self.x, self.y)
         validate_constraints(self.g, self.h, self.dimension, self.tol)
+        self.names = as_names(self.names, self.dimension)
         if self.a is not None:
             self.a = validate_equality(self.a, self.dimension)
         if self.via_cla:
@@ -420,6 +440,79 @@ class Lasso(InequalityConstrained):
     def finish(self, state: LassoState, segment: LassoSegment) -> None:
         """Record the ``lam = 0`` endpoint: the least-squares fit on the final support."""
         self.path.append(Breakpoint(0.0, segment.alpha.copy(), state.active.copy()))
+
+    def __repr__(self) -> str:
+        """Summarise the problem and its path in one line, without the data."""
+        return f"Lasso(features={self.dimension}, breakpoints={len(self.path)}, lam_max={number(self.lam_max)})"
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        """The feature names, or the indices ``"0"``, ``"1"``, ... when there are none."""
+        return labels(cast("tuple[str, ...] | None", self.names), self.dimension)
+
+    def summary(self) -> str:
+        """Tabulate the path: one row per breakpoint, with the features that enter or leave.
+
+        The columns are the penalty ``lambda``, the number of non-zero coefficients
+        (``nonzero``), the ``l1`` norm of ``beta`` and the ``change`` in the support
+        from the segment above the breakpoint to the one below it: ``+x`` when feature
+        ``x`` enters, ``-x`` when it leaves. Features are named by :attr:`labels`.
+
+        Returns:
+            The table as text, ready to ``print``.
+
+        Examples:
+            >>> import numpy as np
+            >>> from cvxcla import Lasso
+            >>> x = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
+            >>> y = np.array([2.0, 1.0, 3.0])
+            >>> print(Lasso.problem(x, y).names(["age", "dose"]).trace().summary())
+            LASSO path: 3 breakpoints, 2 features
+            #  lambda  nonzero  l1  change
+            0       5        0   0  +age
+            1       3        1   1  +dose
+            2       0        2   3
+        """
+        names = self.labels
+        betas = np.array([bp.beta for bp in self.path]).reshape(len(self.path), self.dimension)
+        cutoff = 1e-12 * max(1.0, float(np.abs(betas).max(initial=0.0)))
+        # The support of each segment, read off its midpoint; beta = 0 above the first breakpoint.
+        supports = [np.zeros(self.dimension, dtype=bool)]
+        supports += [np.abs(lo + hi) > 2.0 * cutoff for lo, hi in itertools.pairwise(betas)]
+        supports.append(supports[-1])
+        rows = []
+        for k, bp in enumerate(self.path):
+            nonzero = int(np.count_nonzero(np.abs(bp.beta) > cutoff))
+            moved = " ".join(changes(supports[k], supports[k + 1], names))
+            rows.append([str(k), number(bp.lam), str(nonzero), number(float(np.abs(bp.beta).sum())), moved])
+        title = f"LASSO path: {len(self.path)} breakpoints, {self.dimension} features"
+        return title + "\n" + table(["#", "lambda", "nonzero", "l1", "change"], rows, left=1)
+
+    def to_polars(self) -> pl.DataFrame:
+        """Return the path as a ``polars`` DataFrame, one row per breakpoint.
+
+        The first column is ``lambda``, followed by one column of coefficients per
+        feature, named by :attr:`labels`.
+
+        Returns:
+            A ``polars.DataFrame``.
+
+        Raises:
+            ImportError: If ``polars`` is not installed (``pip install "cvxcla[polars]"``).
+            ValueError: If a feature is named ``lambda``.
+        """
+        try:
+            import polars as pl
+        except ImportError as e:
+            msg = 'to_polars requires polars. Install it with: pip install "cvxcla[polars]"'
+            raise ImportError(msg) from e
+        if "lambda" in self.labels:
+            msg = "a feature named 'lambda' clashes with the path's own column"
+            raise ValueError(msg)
+        beta = np.array([bp.beta for bp in self.path]).reshape(len(self.path), self.dimension)
+        columns = {"lambda": np.array([bp.lam for bp in self.path], dtype=float)}
+        columns |= {name: beta[:, j] for j, name in enumerate(self.labels)}
+        return pl.DataFrame(columns)
 
     def solution(self, lam: float) -> NDArray[np.float64]:
         """Evaluate the piecewise-linear path at penalty ``lam``.

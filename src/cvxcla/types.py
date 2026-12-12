@@ -18,10 +18,12 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import plotly.graph_objects as go
+    import polars as pl
 
 import numpy as np
 from numpy.typing import NDArray
 
+from ._labels import as_names, changes, labels, number, short_array, table
 from .operators import CovarianceOperator
 
 
@@ -47,6 +49,10 @@ class FrontierPoint:
     """
 
     weights: NDArray[np.float64]
+
+    def __repr__(self) -> str:
+        """Show the weights, eliding the middle of a long vector."""
+        return f"FrontierPoint(weights={short_array(self.weights)})"
 
     def mean(self, mean: NDArray[np.float64]) -> float:
         """Compute the expected return of the portfolio.
@@ -148,6 +154,13 @@ class TurningPoint(FrontierPoint):
     nu: NDArray[np.float64] = field(default_factory=lambda: np.zeros(0))
     eta: NDArray[np.float64] = field(default_factory=lambda: np.zeros(0))
 
+    def __repr__(self) -> str:
+        """Show lambda, the free assets and the weights, eliding the middle of long vectors."""
+        return (
+            f"TurningPoint(lamb={number(self.lamb)}, free={short_array(self.free_indices)}, "
+            f"weights={short_array(self.weights)})"
+        )
+
     @property
     def free_indices(self) -> np.ndarray:
         """Returns the indices of the free assets."""
@@ -199,6 +212,26 @@ class Frontier:
     mean: NDArray[np.float64]
     covariance: NDArray[np.float64] | CovarianceOperator
     frontier: list[FrontierPoint] = field(default_factory=list)
+    names: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the optional asset names (one distinct name per asset).
+
+        Raises:
+            ValueError: If there is not one name per asset, or two names coincide.
+        """
+        object.__setattr__(self, "names", as_names(self.names, len(self.mean)))
+
+    def __repr__(self) -> str:
+        """Show the size of the frontier and the range of its returns and volatilities."""
+        if not self.frontier:
+            return f"Frontier(points=0, assets={len(self.mean)})"
+        returns, volatility = self.returns, self.volatility
+        return (
+            f"Frontier(points={len(self)}, assets={len(self.mean)}, "
+            f"return=[{number(returns.min())}, {number(returns.max())}], "
+            f"volatility=[{number(volatility.min())}, {number(volatility.max())}])"
+        )
 
     def interpolate(self, num: int = 100) -> Frontier:
         """Interpolate the frontier with additional points between existing points.
@@ -250,7 +283,7 @@ class Frontier:
                         yield FrontierPoint(weights=lamb * w_left + (1 - lamb) * w_right)
 
         points = list(_interpolate())
-        return Frontier(frontier=points, mean=self.mean, covariance=self.covariance)
+        return Frontier(frontier=points, mean=self.mean, covariance=self.covariance, names=self.names)
 
     def __iter__(self) -> Iterator[FrontierPoint]:
         """Iterate over all frontier points."""
@@ -407,6 +440,303 @@ class Frontier:
                 if np.isnan(best[0]) or sharpe > best[0]:
                     best = (float(sharpe), w0 + t * delta)
         return best
+
+    @property
+    def lambdas(self) -> np.ndarray:
+        """Vector of the ``lambda`` of each point, NaN for a point that is not a turning point.
+
+        A frontier taken from a solved :class:`~cvxcla.cla.CLA` holds its turning points,
+        from ``lambda = inf`` (maximum return) down to the end of the trace; an
+        interpolated frontier holds plain points and has no ``lambda``.
+        """
+        return np.array([point.lamb if isinstance(point, TurningPoint) else np.nan for point in self], dtype=float)
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        """The asset names, or the indices ``"0"``, ``"1"``, ... when the frontier has none."""
+        return labels(self.names, len(self.mean))
+
+    def summary(self) -> str:
+        """Tabulate the frontier: one row per point, with what changes at each turning point.
+
+        The columns are ``lambda``, the expected ``return``, ``volatility`` and Sharpe
+        ratio, the number of assets ``held`` (non-zero weight) and, at a turning point,
+        the ``change`` that makes it one: ``+x`` when asset ``x`` leaves its bound (it
+        is free on the segment below), ``-x`` when it reaches one, and ``+g[i]`` or
+        ``-g[i]`` when inequality row ``i`` starts or stops binding. Assets are named by
+        :attr:`labels`.
+
+        Returns:
+            The table as text, ready to ``print``.
+
+        Examples:
+            >>> import numpy as np
+            >>> from cvxcla import CLA
+            >>> mean = np.array([0.10, 0.20, 0.15])
+            >>> covariance = np.diag([0.04, 0.09, 0.0625])
+            >>> cla = CLA.problem(mean, covariance).long_only().budget().names(["A", "B", "C"]).trace()
+            >>> print(cla.frontier.summary())
+            Efficient frontier: 4 points, 3 assets
+            #    lambda    return  volatility    sharpe  held  change
+            0       inf       0.2         0.3  0.666667     1
+            1       1.8       0.2         0.3  0.666667     1  +C
+            2  0.523256   0.17907    0.203405  0.880359     2  +A
+            3         0  0.136674    0.138527  0.986621     3
+        """
+        lambdas, returns, volatility, sharpe = self.lambdas, self.returns, self.volatility, self.sharpe_ratio
+        weights = self.weights
+        held = (np.abs(weights) > 1e-12 * max(1.0, float(np.abs(weights).max(initial=0.0)))).sum(axis=1)
+        rows = []
+        for k, point in enumerate(self):
+            change = ""
+            previous = self.frontier[k - 1] if k > 0 else None
+            if isinstance(point, TurningPoint) and isinstance(previous, TurningPoint):
+                moved = changes(previous.free, point.free, self.labels)
+                if previous.active_ineq.shape == point.active_ineq.shape:
+                    rows_named = [f"[{i}]" for i in range(point.active_ineq.shape[0])]
+                    moved += changes(previous.active_ineq, point.active_ineq, rows_named, prefix="g")
+                change = " ".join(moved)
+            rows.append(
+                [
+                    str(k),
+                    number(lambdas[k]),
+                    number(returns[k]),
+                    number(volatility[k]),
+                    number(sharpe[k]),
+                    str(held[k]),
+                    change,
+                ]
+            )
+        header = ["#", "lambda", "return", "volatility", "sharpe", "held", "change"]
+        title = f"Efficient frontier: {len(self)} points, {len(self.mean)} assets"
+        return title + "\n" + table(header, rows, left=1)
+
+    def _segments(self) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
+        """Yield ``(i, w_i, w_{i+1})`` for each adjacent pair, from the maximum-return end."""
+        weights = self.weights
+        for i in range(len(self) - 1):
+            yield i, weights[i], weights[i + 1]
+
+    def _variance_coefficients(self, w0: np.ndarray, w1: np.ndarray) -> tuple[float, float, float]:
+        """Return ``(c0, c1, c2)`` with ``variance((1 - t) w0 + t w1) = c0 + c1 t + c2 t**2``."""
+        delta = w1 - w0
+        sigma_delta = _covariance_matvec(self.covariance, delta)
+        c0 = float(w0 @ _covariance_matvec(self.covariance, w0))
+        return c0, 2.0 * float(w0 @ sigma_delta), float(delta @ sigma_delta)
+
+    def _require_points(self) -> None:
+        """Refuse an empty frontier, which has no portfolio to return."""
+        if not self.frontier:
+            msg = "The frontier has no points"
+            raise ValueError(msg)
+
+    def at_return(self, target: float) -> np.ndarray:
+        """Return the frontier portfolio with expected return ``target``.
+
+        The weights are affine along each segment between turning points, and so is
+        the expected return, so the portfolio is found exactly on the segment whose
+        returns bracket ``target``. Along a traced frontier the return falls
+        monotonically from the maximum-return end, so the answer is unique.
+
+        Args:
+            target: The expected return, between the frontier's smallest and largest.
+
+        Returns:
+            The weights of the frontier portfolio with that expected return.
+
+        Raises:
+            ValueError: If the frontier is empty or ``target`` is outside its range of returns.
+
+        Examples:
+            >>> import numpy as np
+            >>> from cvxcla import CLA
+            >>> mean = np.array([0.10, 0.20, 0.15])
+            >>> covariance = np.diag([0.04, 0.09, 0.0625])
+            >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
+            >>> w = frontier.at_return(0.15)
+            >>> float(np.round(mean @ w, 12))
+            0.15
+        """
+        self._require_points()
+        returns = self.returns
+        slack = 1e-12 * max(1.0, float(np.abs(returns).max()))
+        if not returns.min() - slack <= target <= returns.max() + slack:
+            span = f"[{returns.min():.6g}, {returns.max():.6g}]"
+            msg = f"target return {target:.6g} is outside the frontier's range {span}"
+            raise ValueError(msg)
+        for i, w0, w1 in self._segments():
+            r0, r1 = returns[i], returns[i + 1]
+            if min(r0, r1) - slack <= target <= max(r0, r1) + slack and r0 != r1:
+                t = float(np.clip((target - r0) / (r1 - r0), 0.0, 1.0))
+                return np.asarray((1.0 - t) * w0 + t * w1)
+        # The return is flat across the frontier (or it has one point), so any point will do.
+        return np.asarray(self.weights[0])
+
+    def at_volatility(self, target: float) -> np.ndarray:
+        """Return the frontier portfolio with volatility ``target``.
+
+        Along each segment the variance is quadratic in the position, so the
+        portfolio is found exactly by solving that quadratic. Segments are searched
+        from the maximum-return end, so when several frontier portfolios share a
+        volatility (only possible off an efficient frontier, such as a ``CLA(q=...)``
+        trace) the one with the highest return is returned.
+
+        Args:
+            target: The volatility (standard deviation), between the frontier's
+                smallest and largest.
+
+        Returns:
+            The weights of the frontier portfolio with that volatility.
+
+        Raises:
+            ValueError: If the frontier is empty or ``target`` is outside its range of volatilities.
+
+        Examples:
+            >>> import numpy as np
+            >>> from cvxcla import CLA
+            >>> mean = np.array([0.10, 0.20, 0.15])
+            >>> covariance = np.diag([0.04, 0.09, 0.0625])
+            >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
+            >>> w = frontier.at_volatility(0.2)
+            >>> float(np.round(np.sqrt(w @ covariance @ w), 12))
+            0.2
+        """
+        self._require_points()
+        lowest = float(np.sqrt(max(self.min_variance[0], 0.0)))
+        highest = float(self.volatility.max())
+        slack = 1e-12 * max(1.0, highest)
+        if not lowest - slack <= target <= highest + slack:
+            msg = f"target volatility {target:.6g} is outside the frontier's range [{lowest:.6g}, {highest:.6g}]"
+            raise ValueError(msg)
+        goal = target * target
+        tol = 1e-12 * max(1.0, goal)
+        for _, w0, w1 in self._segments():
+            c0, c1, c2 = self._variance_coefficients(w0, w1)
+            roots = np.roots([c2, c1, c0 - goal]) if abs(c2) > tol or abs(c1) > tol else np.zeros(0)
+            real = [float(t.real) for t in np.atleast_1d(roots) if abs(t.imag) <= 1e-9]
+            hits = sorted(t for t in real if -1e-9 <= t <= 1 + 1e-9)
+            if abs(c0 - goal) <= tol:
+                hits.insert(0, 0.0)
+            if hits:
+                t = float(np.clip(hits[0], 0.0, 1.0))
+                return np.asarray((1.0 - t) * w0 + t * w1)
+        return np.asarray(self.weights[int(np.argmin(np.abs(self.volatility - target)))])
+
+    def at_lambda(self, lamb: float) -> np.ndarray:
+        """Return the frontier portfolio at risk-aversion parameter ``lamb``.
+
+        ``lambda`` is the weight on the expected return in ``w^T Sigma w / 2 - lambda
+        mean^T w``; the weights are affine in ``lambda`` between turning points, so this
+        is exact. The maximum-return vertex holds for every ``lambda`` at or above the
+        first finite turning point.
+
+        Args:
+            lamb: A non-negative ``lambda`` within the traced range.
+
+        Returns:
+            The weights of the frontier portfolio at ``lamb``.
+
+        Raises:
+            ValueError: If the frontier has no turning points (an interpolated one), or
+                ``lamb`` is outside the traced range.
+
+        Examples:
+            >>> import numpy as np
+            >>> from cvxcla import CLA
+            >>> mean = np.array([0.10, 0.20, 0.15])
+            >>> covariance = np.diag([0.04, 0.09, 0.0625])
+            >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
+            >>> bool(np.allclose(frontier.at_lambda(0.0), frontier.weights[-1]))
+            True
+        """
+        self._require_points()
+        lambdas = self.lambdas
+        if np.isnan(lambdas).any():
+            msg = "at_lambda needs the turning points of a traced frontier; this one has points without lambda"
+            raise ValueError(msg)
+        if not lambdas[-1] <= lamb <= lambdas[0]:
+            msg = f"lamb {lamb:.6g} is outside the traced range [{lambdas[-1]:.6g}, {lambdas[0]:.6g}]"
+            raise ValueError(msg)
+        weights = self.weights
+        i = int(np.flatnonzero(lambdas <= lamb)[0])
+        if i == 0 or lambdas[i] == lamb:
+            return np.asarray(weights[i])
+        hi, lo = lambdas[i - 1], lambdas[i]
+        if not np.isfinite(hi):
+            return np.asarray(weights[i])
+        t = (hi - lamb) / (hi - lo)
+        return np.asarray((1.0 - t) * weights[i - 1] + t * weights[i])
+
+    @property
+    def min_variance(self) -> tuple[float, np.ndarray]:
+        """Minimal variance on the frontier, and the weights that achieve it.
+
+        Along each segment the variance is a convex quadratic, minimised in closed
+        form; every segment is scanned. On a traced frontier the minimum is at its
+        ``lambda = 0`` end; a ``CLA(q=...)`` or ``CLA(stop=...)`` trace can end
+        elsewhere, which is why the whole frontier is searched.
+
+        Returns:
+            Tuple of the minimal variance and the weights to achieve it.
+
+        Raises:
+            ValueError: If the frontier is empty.
+
+        Examples:
+            >>> import numpy as np
+            >>> from cvxcla import CLA
+            >>> mean = np.array([0.10, 0.20, 0.15])
+            >>> covariance = np.diag([0.04, 0.09, 0.0625])
+            >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
+            >>> variance, weights = frontier.min_variance
+            >>> bool(np.isclose(variance, frontier.variance.min()))
+            True
+        """
+        self._require_points()
+        variance = self.variance
+        k = int(np.argmin(variance))
+        best: tuple[float, np.ndarray] = (float(variance[k]), np.asarray(self.weights[k]))
+        for _, w0, w1 in self._segments():
+            c0, c1, c2 = self._variance_coefficients(w0, w1)
+            if c2 > 0.0:
+                t = -c1 / (2.0 * c2)
+                if 0.0 < t < 1.0 and c0 + c1 * t + c2 * t * t < best[0]:
+                    best = (c0 + c1 * t + c2 * t * t, (1.0 - t) * w0 + t * w1)
+        return best
+
+    def to_polars(self) -> pl.DataFrame:
+        """Return the frontier as a ``polars`` DataFrame, one row per point.
+
+        The columns are ``lambda``, ``return``, ``volatility``, ``variance`` and
+        ``sharpe``, followed by one column of weights per asset, named by
+        :attr:`labels`.
+
+        Returns:
+            A ``polars.DataFrame``.
+
+        Raises:
+            ImportError: If ``polars`` is not installed (``pip install "cvxcla[polars]"``).
+            ValueError: If an asset name clashes with one of the frontier's own columns.
+        """
+        try:
+            import polars as pl
+        except ImportError as e:
+            msg = 'to_polars requires polars. Install it with: pip install "cvxcla[polars]"'
+            raise ImportError(msg) from e
+        columns: dict[str, np.ndarray] = {
+            "lambda": self.lambdas,
+            "return": self.returns,
+            "volatility": self.volatility,
+            "variance": self.variance,
+            "sharpe": self.sharpe_ratio,
+        }
+        weights = self.weights.reshape(len(self), len(self.mean))
+        clash = set(columns) & set(self.labels)
+        if clash:
+            msg = f"asset names {sorted(clash)} clash with the frontier's own columns"
+            raise ValueError(msg)
+        columns |= {name: weights[:, j] for j, name in enumerate(self.labels)}
+        return pl.DataFrame(columns)
 
     def plot(self, volatility: bool = False, markers: bool = True, num: int = 50) -> go.Figure:
         """Plot the efficient frontier.
