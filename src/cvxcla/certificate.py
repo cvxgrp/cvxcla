@@ -208,7 +208,8 @@ def _point(
     )
     rows = np.vstack([a, g[active]])
     m = a.shape[0]
-    vertex = bool(rows.shape[0] > 0 and np.linalg.matrix_rank(rows[:, free]) < rows.shape[0])
+    # With no free coordinate the rank is 0: older NumPy cannot take the rank of a (k, 0) matrix.
+    vertex = bool(rows.shape[0] > 0 and (not free.any() or np.linalg.matrix_rank(rows[:, free]) < rows.shape[0]))
     if vertex:
         mult = _vertex_multipliers(grad, rows, m, free, at_lower, at_upper, scale)
     else:
