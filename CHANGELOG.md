@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [3.0.1] - 2026-12-12
+
+### Bug Fixes
+- *(certificate)* Import cvxcla without scipy (#1044)
+
+### Maintenance
+- Split result presentation out of types.py and shrink cla.py (#1040) (#1042)
+
 ## [3.0.0] - 2026-12-12
 
 ### New Features
