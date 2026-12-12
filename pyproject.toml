@@ -30,6 +30,9 @@ plot = [
 scipy = [
     "scipy>=1.11",
 ]
+polars = [
+    "polars>=1.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/cvxgrp/cvxcla"

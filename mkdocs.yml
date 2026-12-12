@@ -16,6 +16,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Reading the results: results.md
   - Factor backend: factor.md
   - Custom backends: custom-backend.md
   - Notebooks:

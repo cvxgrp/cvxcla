@@ -141,6 +141,9 @@ plot = [
     { name = "kaleido" },
     { name = "plotly" },
 ]
+polars = [
+    { name = "polars" },
+]
 scipy = [
     { name = "scipy" },
 ]
@@ -167,9 +170,10 @@ requires-dist = [
     { name = "kaleido", marker = "extra == 'plot'", specifier = "==1.5.2" },
     { name = "numpy", specifier = ">=2.0.0" },
     { name = "plotly", marker = "extra == 'plot'", specifier = ">=6.0.1" },
+    { name = "polars", marker = "extra == 'polars'", specifier = ">=1.0" },
     { name = "scipy", marker = "extra == 'scipy'", specifier = ">=1.11" },
 ]
-provides-extras = ["plot", "scipy"]
+provides-extras = ["plot", "polars", "scipy"]
 
 [package.metadata.requires-dev]
 dev = [
