@@ -6,7 +6,9 @@ so it runs offline and gives the same numbers on every run.
 
 ## Install
 
-Python 3.11 or newer. Every dependency is pinned in `requirements.txt`:
+Python 3.11 or newer. Every dependency is pinned in `requirements.txt`. From the
+directory that holds `make_figures.py` (pip reads the paths in the file relative
+to where it runs):
 
 ```bash
 python -m venv .venv
@@ -14,8 +16,13 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-With [uv](https://docs.astral.sh/uv/) there is no install step:
-`uv run make_figures.py ...` reads the same pins from the script itself.
+`cvxcla` itself is not taken from a release: in the repository `requirements.txt`
+installs the checked-out package (`-e ../`), and in the replication archive it
+installs the wheel built from that same code, shipped beside the script.
+
+In the repository, [uv](https://docs.astral.sh/uv/) needs no install step:
+`uv run make_figures.py ...` reads the same pins, and the local `cvxcla`, from the
+script itself.
 
 ## Run
 
@@ -35,4 +42,5 @@ Figures are written to `figures/` next to the script.
 | --- | --- |
 | `make_figures.py` | The replication script. |
 | `requirements.txt` | Every package the script needs, with its exact version. |
+| `cvxcla-*.whl` | The `cvxcla` package the paper describes (archive only). |
 | `data/sp500_pct_returns.parquet` | The S&P 500 returns the data-driven steps use. |

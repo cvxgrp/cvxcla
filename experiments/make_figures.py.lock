@@ -16,7 +16,7 @@ resolution-markers = [
 [manifest]
 requirements = [
     { name = "casadi", specifier = "==3.8.1" },
-    { name = "cvxcla", specifier = "==2.7.1" },
+    { name = "cvxcla", editable = "../" },
     { name = "matplotlib", specifier = "==3.11.0" },
     { name = "numpy", specifier = "==2.4.6" },
     { name = "osqp", specifier = "==1.1.3" },
@@ -366,29 +366,38 @@ wheels = [
 ]
 
 [[package]]
-name = "cvx-linalg"
-version = "1.1.4"
-source = { registry = "https://pypi.org/simple" }
+name = "cvxcla"
+source = { editable = "../" }
 dependencies = [
+    { name = "highspy" },
     { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/18/a1/563ac31a8a114b6a7b65b28e6b24180dfe366e14565c3df36e0bbf5c80dd/cvx_linalg-1.1.4.tar.gz", hash = "sha256:574bd5950e290e065965e37e35b41070a127be122f3d43df2366503e921f4a92", size = 44291, upload-time = "2026-12-06T09:27:02.294Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/30/89/46ed066f0afd8ce02716bd4953799ebd70e2dadea57357e0ae660a7e991e/cvx_linalg-1.1.4-py3-none-any.whl", hash = "sha256:4d93a32c71c0e4079ae3634ed3d3412d02a8983f119450984d3dbd32e16fe65a", size = 57418, upload-time = "2026-12-06T09:27:01.262Z" },
 ]
 
-[[package]]
-name = "cvxcla"
-version = "2.7.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "cvx-linalg" },
-    { name = "numpy" },
-    { name = "scipy" },
+[package.metadata]
+requires-dist = [
+    { name = "highspy", specifier = ">=1.7" },
+    { name = "kaleido", marker = "extra == 'plot'", specifier = "==1.5.2" },
+    { name = "numpy", specifier = ">=2.0.0" },
+    { name = "plotly", marker = "extra == 'plot'", specifier = ">=6.0.1" },
+    { name = "polars", marker = "extra == 'polars'", specifier = ">=1.0" },
+    { name = "scipy", marker = "extra == 'scipy'", specifier = ">=1.11" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/11/f9/2d61715327fb4cbc76269790bb8a1b05ea2afc6c0b54058154299c662c56/cvxcla-2.7.1.tar.gz", hash = "sha256:b6b4d34fc3840e96a00dc4b14ed69c273d01e6c54cb7e5fbb057b37ee3a17abb", size = 5241859, upload-time = "2026-10-26T04:40:06.385Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d1/07/7a3db532abd29880260f8194b6cbd536fb88e5905b46d44f3652e9af37f8/cvxcla-2.7.1-py3-none-any.whl", hash = "sha256:bb21c618895358e0ad57326673c62afa5de5d56220a4b7ab553638c0eab762de", size = 103355, upload-time = "2026-10-26T04:40:04.868Z" },
+provides-extras = ["plot", "polars", "scipy"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "jquantstats", specifier = "==0.13.1" },
+    { name = "loguru", specifier = "==0.8.0" },
+    { name = "marimo", specifier = "==0.26.0" },
+    { name = "mosek", specifier = "==11.2.9" },
+    { name = "pandas", specifier = "==3.1.2" },
+    { name = "polars", specifier = "==1.44.2" },
+]
+test = [
+    { name = "hypothesis", specifier = ">=6.100" },
+    { name = "pytest", specifier = ">=9.0" },
+    { name = "pytest-timeout", specifier = ">=2.3" },
+    { name = "scipy", specifier = ">=1.11" },
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "casadi==3.8.1",
-#     "cvxcla==2.7.1",
+#     "cvxcla",
 #     "matplotlib==3.11.0",
 #     "numpy==2.4.6",
 #     "osqp==1.1.3",
@@ -13,6 +13,11 @@
 #     "scipy==1.17.1",
 #     "typer==0.26.7",
 # ]
+#
+# # The cvxcla of this repository, not a release, so the paper always runs the code
+# # it describes. The replication archive ships it as a wheel (see build_replication.py).
+# [tool.uv.sources]
+# cvxcla = { path = "..", editable = true }
 # ///
 r"""Figures and numerical checks for the CLA paper.
 
@@ -63,7 +68,8 @@ figures), ``pandas``/``pyarrow`` (the S&P 500 data), ``osqp`` (the reference QP 
 warm-started grid baseline), ``PyPortfolioOpt`` and ``casadi`` (the external baselines
 in ``scaling``; ``casadi`` ships the qpOASES parametric QP solver), ``scipy`` (sparse
 matrices), and ``scikit-learn`` (the Ledoit--Wolf estimate). All are pinned in this
-script's inline (PEP 723) metadata, so ``uv run`` provisions them automatically. A step
+script's inline (PEP 723) metadata, so ``uv run`` provisions them automatically;
+``cvxcla`` itself is not pinned but taken from this repository. A step
 whose optional dependency is missing, or which raises, is reported and skipped rather
 than aborting the whole run.
 
