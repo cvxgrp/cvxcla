@@ -43,8 +43,8 @@ import itertools
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import linprog  # type: ignore[import-untyped]
 
+from ._lp import linprog
 from .cla import CLA
 from .errors import CLAError
 from .operators import QuadraticForm
@@ -75,7 +75,6 @@ def _max_correlation(
         A_eq=a @ legs,
         b_eq=np.zeros(a.shape[0]),
         bounds=(0.0, None),
-        method="highs",
     )
     return float(-result.fun)
 

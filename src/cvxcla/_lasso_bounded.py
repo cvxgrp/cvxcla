@@ -66,9 +66,9 @@ import itertools
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import linprog  # type: ignore[import-untyped]
 
 from ._lasso_cla import BreakpointData
+from ._lp import linprog
 from .cla import CLA
 from .errors import CLAError, DegenerateProblemError, InfeasibleProblemError
 from .operators import QuadraticForm
@@ -197,7 +197,6 @@ def kkt_violation(
         A_ub=np.hstack([side[:, None] * rows.T[coord], -np.ones((len(coord), 1))]),
         b_ub=-(side * r0[coord] + offset),
         bounds=[(None, None)] * m + [(0.0, None)] * (k - m + 1),
-        method="highs",
     )
     mult = np.concatenate([lp.x[:m], np.maximum(lp.x[m:k], 0.0)])
     worst = float(np.max(side * (r0 + rows.T @ mult)[coord] + offset, initial=0.0))

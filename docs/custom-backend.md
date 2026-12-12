@@ -80,7 +80,8 @@ trace, a `solve_free` that meets a singular block may raise
 ## Example: a block-diagonal covariance
 
 Assets in groups with no cross-group covariance give a block-diagonal `Sigma`.
-Its free-block solve splits into one small Cholesky solve per block:
+Its free-block solve splits into one small Cholesky solve per block. The example
+uses SciPy, which cvxcla does not require: install it with `pip install "cvxcla[scipy]"`.
 
 ```python
 import numpy as np

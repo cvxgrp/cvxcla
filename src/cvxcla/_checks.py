@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import linprog  # type: ignore[import-untyped]
 
 from ._kkt import Segment
+from ._lp import linprog
 from .errors import DegenerateProblemError, FeasibilityError
 from .operators import RCOND_FLOOR, QuadraticForm
 
@@ -306,5 +306,5 @@ def _certified(
         # No active rows, so no multipliers to shift: the point is optimal as it stands
         # or not at all. linprog refuses a problem without variables.
         return bool(np.all(b_ub >= 0))
-    result = linprog(np.zeros(k), A_ub=a_ub, b_ub=b_ub, bounds=[(None, None)] * k, method="highs")
+    result = linprog(np.zeros(k), A_ub=a_ub, b_ub=b_ub, bounds=[(None, None)] * k)
     return bool(result.status == 0)

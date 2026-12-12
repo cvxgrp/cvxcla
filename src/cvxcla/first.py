@@ -11,8 +11,8 @@ from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import linprog  # type: ignore[import-untyped]
 
+from ._lp import linprog
 from .errors import DegenerateProblemError, InfeasibleProblemError, NumericalError
 from .operators import orthonormal_rows
 from .types import TurningPoint
@@ -101,7 +101,7 @@ def first_vertex_lp(
     ``maximize mean @ w``. The greedy fill of :func:`init_algo` only solves the
     single all-ones budget with no inequality rows; for a general (weighted, or
     multi-row) ``A`` or any ``G`` we solve the LP directly with HiGHS (via
-    :func:`scipy.optimize.linprog`), which returns a vertex. The free set is read
+    ``highspy``), which returns a vertex. The free set is read
     off the solution (assets strictly inside their box bounds) and the initial
     active inequality set off the tight rows (``g_i w`` at ``h_i`` to tolerance).
 
@@ -557,7 +557,6 @@ def _solve_max_return_lp(
         A_ub=g if has_ineq else None,
         b_ub=h if has_ineq else None,
         bounds=list(zip(lower_bounds, upper_bounds, strict=True)),
-        method="highs",
     )
     if not result.success:
         msg = f"Could not find a maximum-return vertex (linear program: {result.message})"
