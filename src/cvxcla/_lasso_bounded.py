@@ -350,29 +350,55 @@ def bounded_path(
     """
     n = xty.shape[0]
     legs, cap = _split(lower, upper)
-    k = legs.shape[1]
-    if k == 0:
+    if legs.shape[1] == 0:
         # Every coefficient is fixed at zero, so the path is that one point, if feasible.
         if b.any():
             msg = "the bounds fix beta = 0, which A beta = b with b != 0 excludes"
             raise InfeasibleProblemError(msg)
         return [(0.0, np.zeros(n), np.zeros(n, dtype=bool))]
+    return _with_support(_knots(quad, xty, legs, cap, a, b, lower, upper, g, h), tol)
+
+
+def _knots(
+    quad: QuadraticForm,
+    xty: NDArray[np.float64],
+    legs: NDArray[np.float64],
+    cap: NDArray[np.float64],
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    lower: NDArray[np.float64],
+    upper: NDArray[np.float64],
+    g: NDArray[np.float64] | None,
+    h: NDArray[np.float64] | None,
+) -> list[tuple[float, NDArray[np.float64]]]:
+    """Return the knots ``(lam, beta)`` of the path on the lifted legs.
+
+    A homogeneous row, or a zero right-hand side ``b`` with equality rows, goes through
+    :func:`_resolve_homogeneous`; any other problem is traced directly.
+    """
+    n = xty.shape[0]
     # S^T G S through the operator, one leg at a time; k <= 2 n, so this is O(n) matvecs.
-    sigma = legs.T @ np.column_stack([quad.matvec(legs[:, i]) for i in range(k)])
+    sigma = legs.T @ np.column_stack([quad.matvec(legs[:, i]) for i in range(legs.shape[1])])
     homogeneous_rows = g is not None and h is not None and bool(np.any(h == 0))
     if homogeneous_rows or (a.shape[0] and not b.any()):
         gram = np.column_stack([quad.matvec(e) for e in np.eye(n)])
         g_all = np.zeros((0, n)) if g is None else g
         h_all = np.zeros(0) if h is None else h
-        knots = _resolve_homogeneous(gram, sigma, xty, legs, cap, a, b, g_all, h_all, lower, upper)
-    else:
-        knots = _trace(sigma, legs.T @ xty, legs, cap, a, b, g, h)
+        return _resolve_homogeneous(gram, sigma, xty, legs, cap, a, b, g_all, h_all, lower, upper)
+    return _trace(sigma, legs.T @ xty, legs, cap, a, b, g, h)
+
+
+def _with_support(knots: list[tuple[float, NDArray[np.float64]]], tol: float) -> list[BreakpointData]:
+    """Attach to each knot the support of the segment leaving it, the last knot its own.
+
+    The support on a segment is that of its midpoint: the coefficients above ``tol`` times
+    the largest coefficient on the path.
+    """
     scale = max(float(np.abs(beta).max()) for _, beta in knots) or 1.0
 
     def support(beta: NDArray[np.float64]) -> NDArray[np.bool_]:
         return np.abs(beta) > tol * scale
 
-    # The support on the segment leaving a knot is that of the segment's midpoint.
     path: list[BreakpointData] = [
         (lam, beta, support(0.5 * (beta + after))) for (lam, beta), (_, after) in itertools.pairwise(knots)
     ]

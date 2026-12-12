@@ -327,33 +327,67 @@ def certify(
     """
     n = cla.dimension
     matvec = _as_matvec(cla.covariance_operator if covariance is None else covariance, n)
-    g = np.zeros((0, n)) if cla.g is None else np.atleast_2d(np.asarray(cla.g, dtype=np.float64))
-    h = np.zeros(0) if cla.h is None else np.atleast_1d(np.asarray(cla.h, dtype=np.float64))
-    q = np.zeros(n) if cla.q is None else np.asarray(cla.q, dtype=np.float64)
-    a, b = np.atleast_2d(cla.a), np.atleast_1d(cla.b)
-    lower, upper = cla.lower_bounds, cla.upper_bounds
+    q, a, b, g, h = _constraints(cla)
     residuals = KKTResiduals()
     if cla.leverage is None:
         for lam, w in trace_points(cla):
-            residuals = residuals.including(_point(w, lam, matvec, cla.mean, q, lower, upper, a, b, g, h, tol))
+            residuals = residuals.including(
+                _point(w, lam, matvec, cla.mean, q, cla.lower_bounds, cla.upper_bounds, a, b, g, h, tol)
+            )
         return residuals
+    return _certify_leveraged(cla, matvec, q, a, b, g, h, tol)
 
-    legs = [(i, 1.0) for i in range(n) if upper[i] > 0] + [(i, -1.0) for i in range(n) if lower[i] < 0]
-    lift = np.zeros((n, len(legs)))
-    for j, (i, sign) in enumerate(legs):
-        lift[i, j] = sign
-    # A long leg carries [max(l, 0), max(u, 0)], a short leg [max(-u, 0), max(-l, 0)]: an
-    # asset whose box straddles zero gets both legs from 0, one on a single side gets one.
-    leg_lower = np.array([max(sign * (lower[i] if sign > 0 else upper[i]), 0.0) for i, sign in legs])
-    leg_upper = np.array([max(sign * (upper[i] if sign > 0 else lower[i]), 0.0) for i, sign in legs])
-    leg_asset = np.array([i for i, _ in legs])
-    leg_sign = np.array([sign for _, sign in legs])
-    g_lift = np.vstack([g @ lift, np.ones((1, len(legs)))])  # G P x <= h, then the cap 1'x <= c
+
+def _constraints(
+    cla: CLA,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Return ``(q, a, b, g, h)`` of a problem, with empty arrays for the parts it does not set."""
+    n = cla.dimension
+    g = np.zeros((0, n)) if cla.g is None else np.atleast_2d(np.asarray(cla.g, dtype=np.float64))
+    h = np.zeros(0) if cla.h is None else np.atleast_1d(np.asarray(cla.h, dtype=np.float64))
+    q = np.zeros(n) if cla.q is None else np.asarray(cla.q, dtype=np.float64)
+    return q, np.atleast_2d(cla.a), np.atleast_1d(cla.b), g, h
+
+
+def _legs(
+    lower: NDArray[np.float64], upper: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.int_], NDArray[np.float64]]:
+    """Return the lift ``P``, the leg bounds, and each leg's asset and sign.
+
+    An asset with a positive upper bound has a long leg, one with a negative lower bound a
+    short leg. A long leg carries ``[max(l, 0), max(u, 0)]``, a short leg
+    ``[max(-u, 0), max(-l, 0)]``: an asset whose box straddles zero gets both legs from 0,
+    one on a single side gets one.
+    """
+    long, short = np.flatnonzero(upper > 0), np.flatnonzero(lower < 0)
+    leg_asset = np.concatenate([long, short])
+    leg_sign = np.concatenate([np.ones(long.size), -np.ones(short.size)])
+    lift = np.zeros((lower.size, leg_asset.size))
+    lift[leg_asset, np.arange(leg_asset.size)] = leg_sign
+    leg_lower = np.maximum(np.concatenate([lower[long], -upper[short]]), 0.0)
+    leg_upper = np.maximum(np.concatenate([upper[long], -lower[short]]), 0.0)
+    return lift, leg_lower, leg_upper, leg_asset, leg_sign
+
+
+def _certify_leveraged(
+    cla: CLA,
+    matvec: _MatVec,
+    q: NDArray[np.float64],
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    g: NDArray[np.float64],
+    h: NDArray[np.float64],
+    tol: float,
+) -> KKTResiduals:
+    """Certify a leverage-capped trace on its long/short lift, where the cap is one more row."""
+    lift, leg_lower, leg_upper, leg_asset, leg_sign = _legs(cla.lower_bounds, cla.upper_bounds)
+    g_lift = np.vstack([g @ lift, np.ones((1, lift.shape[1]))])  # G P x <= h, then the cap 1'x <= c
     h_lift = np.concatenate([h, [cla.leverage]])
 
     def lifted(x: NDArray[np.float64]) -> NDArray[np.float64]:
         return lift.T @ matvec(lift @ x)
 
+    residuals = KKTResiduals()
     for lam, w in trace_points(cla):
         x = np.maximum(leg_sign * w[leg_asset], 0.0)
         point = _point(
