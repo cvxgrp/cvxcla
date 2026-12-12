@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import null_space  # type: ignore[import-untyped]
 from scipy.optimize import linprog  # type: ignore[import-untyped]
 
 from ._kkt import Segment
@@ -98,13 +97,25 @@ def well_conditioned(cov: QuadraticForm) -> bool:
     return float(cov.rcond_free(np.arange(cov.n))) >= RCOND_FLOOR
 
 
+def _null_space(a: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Orthonormal basis of the null space of ``a``, as columns, from its SVD.
+
+    Singular values at or below ``max(a.shape) * eps * s_max`` count as zero, the
+    same cut-off as :func:`scipy.linalg.null_space`.
+    """
+    _, s, vh = np.linalg.svd(a, full_matrices=True)
+    tol = max(a.shape) * np.finfo(np.float64).eps * s.max(initial=0.0)
+    rank = int(np.count_nonzero(s > tol))
+    return np.asarray(vh[rank:].T, dtype=np.float64)
+
+
 def _reduced_rcond(cov: QuadraticForm, index: NDArray[np.intp], c_free: NDArray[np.float64]) -> float:
     """Reciprocal condition number of the free block on the null space of ``c_free``.
 
     A null space of dimension zero (as many independent rows as free assets) fixes the
     free weights by the rows alone, so the block plays no part and the result is ``1``.
     """
-    basis = null_space(c_free)
+    basis = _null_space(c_free)
     if basis.shape[1] == 0:
         return 1.0
     block = np.asarray(cov.block_matvec(index, index, basis), dtype=np.float64)
