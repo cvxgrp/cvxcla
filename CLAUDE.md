@@ -78,7 +78,7 @@ despite living under `tests/`.
   (`[tool.interrogate]`, etc.).
 - `.rhiza/template.yml` — the one file under `.rhiza/` you may edit; it pins the
   Rhiza version/profile.
-- Top-level prose not in the lock: `README.md`, `comparison.md`, `CHANGELOG.md`,
+- Top-level prose not in the lock: `README.md`, `CHANGELOG.md`,
   `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`.
 
 When unsure whether a file is owned locally, grep `.rhiza/template.lock` — if
