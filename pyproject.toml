@@ -175,32 +175,3 @@ allow_dirty = false
 # The release flow commits and tags itself so the changelog lands in the bump commit.
 commit = false
 tag = false
-
-# The experiments of the comparison note pin cvxcla in their PEP 723 headers; move
-# those pins with every release so `uv run experiments/bldp/<script>.py` uses the
-# latest version. (The cvxcla paper's script lives in the paper's repository and
-# moves its pin there.)
-[[tool.bumpversion.files]]
-filename = "experiments/bldp/bldp_gap.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
-
-[[tool.bumpversion.files]]
-filename = "experiments/bldp/bldp_agree.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
-
-[[tool.bumpversion.files]]
-filename = "experiments/bldp/bldp_fair.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
-
-[[tool.bumpversion.files]]
-filename = "experiments/bldp/markowitz_todd.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
-
-[[tool.bumpversion.files]]
-filename = "experiments/bldp/inverse_cla.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
