@@ -7,6 +7,7 @@ set of assets at their bounds changes.
 """
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import cast
@@ -18,6 +19,7 @@ from ._builders import ProblemBuilder
 from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_conditioned
 from ._events import roundoff_events_at_zero, segment_events
 from ._kkt import Segment, critical_segment
+from ._labels import as_names
 from ._leverage import LeverageLift, SignedLift, mask_leg_events, tighten_at_minimum_gross
 from ._linalg import DenseOperator
 from ._projection import project_feasible
@@ -25,7 +27,7 @@ from .errors import InfeasibleProblemError
 from .first import classify_vertex, first_turning_point, reject_degenerate_vertex, vertex_partition
 from .operators import DenseCovariance, QuadraticForm
 from .pathtracer import InequalityConstrained, trace
-from .types import Frontier, FrontierPoint, TurningPoint
+from .types import Frontier, TurningPoint
 
 # Multiplier intercepts within this many ulps per dimension of the terms that form them are zero.
 _GAMMA_NOISE_ULPS = 100
@@ -350,6 +352,10 @@ class CLA(InequalityConstrained):
             ``Sigma`` and works when ``q`` is outside its range. The turning points
             are reported in ``w``. ``q`` does not change the maximum-return vertex,
             only the path below it. ``None`` (the default) means ``q = 0``.
+        names: Optional asset names, one distinct string per asset. They label the
+            assets in :meth:`cvxcla.types.Frontier.summary` and
+            :meth:`cvxcla.types.Frontier.to_polars`; ``None`` (the default) labels
+            them by index.
 
     The array inputs (and a dense ``covariance``) are copied into read-only
     ``float64`` arrays when the object is built, so changing the caller's arrays
@@ -371,6 +377,7 @@ class CLA(InequalityConstrained):
     leverage: float | None = None
     stop: int | None = None
     q: NDArray[np.float64] | None = None
+    names: Sequence[str] | None = None
 
     @classmethod
     def problem(
@@ -451,9 +458,11 @@ class CLA(InequalityConstrained):
 
         Raises:
             ValueError: If an input has the wrong shape (see :func:`_check_shapes`),
-                ``tol`` or ``leverage`` is not a positive finite number, ``stop`` is
-                not an asset index or is combined with ``leverage``, or an input is
-                not finite (see :func:`_check_finite_inputs`).
+                ``names`` does not hold one distinct name per asset, ``tol`` or
+                ``leverage`` is not a positive finite number, ``stop`` is not an asset
+                index or is combined with ``leverage``, or an input is not finite (see
+                :func:`_check_finite_inputs`).
+            TypeError: If ``names`` is a single string rather than a sequence of them.
             InfeasibleProblemError: If the constraints admit no portfolio, including
                 an equality system whose dependent rows contradict the others.
             DegenerateProblemError: If the problem is feasible but outside the
@@ -463,6 +472,7 @@ class CLA(InequalityConstrained):
         """
         _own_inputs(self)
         _check_shapes(self)
+        object.__setattr__(self, "names", as_names(self.names, self.dimension))
         _check_finite_inputs(self)
         _check_options(self)
         a, b = _independent_equalities(np.atleast_2d(np.asarray(self.a, dtype=np.float64)), np.atleast_1d(self.b))
@@ -823,6 +833,16 @@ class CLA(InequalityConstrained):
                 max(lam_scale * mu_scale, float(np.max(np.abs(self.q_vector), initial=0.0))),
             )
 
+    def __repr__(self) -> str:
+        """Summarise the problem and its trace in one line, without the data."""
+        options = {"leverage": self.leverage, "stop": self.stop}
+        extras = [f"{key}={value}" for key, value in options.items() if value is not None]
+        extras += ["q"] * (self.q is not None)
+        return (
+            f"CLA(assets={self.dimension}, equalities={self.a.shape[0]}, inequalities={self.g_matrix.shape[0]}, "
+            f"turning_points={len(self)}{''.join(', ' + extra for extra in extras)})"
+        )
+
     def __len__(self) -> int:
         """Get the number of turning points in the efficient frontier.
 
@@ -922,7 +942,9 @@ class CLA(InequalityConstrained):
 
         This property creates a Frontier object from the list of turning points,
         which can be used to analyze the risk-return characteristics of the
-        efficient portfolios.
+        efficient portfolios. The frontier holds the turning points themselves, so
+        it knows their ``lambda`` (see :meth:`cvxcla.types.Frontier.at_lambda`), and
+        the asset ``names``.
 
         Returns:
             A Frontier object representing the efficient frontier.
@@ -931,7 +953,8 @@ class CLA(InequalityConstrained):
         return Frontier(
             covariance=self.covariance,
             mean=self.mean,
-            frontier=[FrontierPoint(point.weights) for point in self.turning_points],
+            frontier=list(self.turning_points),
+            names=cast("tuple[str, ...] | None", self.names),
         )
 
 
