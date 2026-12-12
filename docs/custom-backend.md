@@ -1,9 +1,9 @@
 # Writing a covariance backend
 
 The critical line algorithm never sees the covariance matrix. It reaches it
-through five operations, collected in the protocol `cvxcla.QuadraticForm` (the
-`cvx.linalg.SymmetricOperator` contract). Any object implementing them can be
-passed as `covariance=` to `CLA`, and the algorithm runs unchanged: the bundled
+through five operations, collected in the protocol `cvxcla.QuadraticForm`. Any
+object implementing them can be passed as `covariance=` to `CLA`, and the
+algorithm runs unchanged: the bundled
 `DenseCovariance`, `FactorCovariance` and `GramCovariance` are three such
 backends, and you can add your own.
 

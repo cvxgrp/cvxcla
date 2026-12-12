@@ -12,11 +12,11 @@ import itertools
 
 import numpy as np
 import pytest
-from cvx.linalg import DenseOperator
 
 from cvxcla import CLA
 from cvxcla._checks import check_held_bounds, guard_degeneracy
 from cvxcla._kkt import Segment
+from cvxcla._linalg import DenseOperator
 from cvxcla.errors import DegenerateProblemError
 from cvxcla.first import _dual_step, _dual_vertex, classify_vertex, vertex_partition
 

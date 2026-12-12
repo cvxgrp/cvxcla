@@ -1,16 +1,16 @@
 """Operator layer for the Critical Line Algorithm.
 
 The turning-point loop reaches its Hessian (the covariance ``Sigma``, or the Gram
-matrix ``X.T @ X`` for a LASSO / LARS path) through the cvx-linalg
-:class:`~cvx.linalg.SymmetricOperator` protocol: matrix-vector and sub-block
+matrix ``X.T @ X`` for a LASSO / LARS path) through the vendored
+:class:`~cvxcla._linalg.SymmetricOperator` protocol: matrix-vector and sub-block
 products, a free-block solve, and a reciprocal-condition check. This package no
 longer defines its own operator classes -- the backends (dense, matrix-free Gram,
 diagonal-plus-low-rank Woodbury, and a maintained-inverse dense variant) live in
-:mod:`cvx.linalg`. What remains here is thin:
+:mod:`cvxcla._linalg`. What remains here is thin:
 
 - :data:`QuadraticForm` / :data:`CovarianceOperator`: aliases of
-  :class:`cvx.linalg.SymmetricOperator`, the loop's backend contract.
-- builders (:mod:`cvxcla.operators.builders`) that assemble the right cvx-linalg
+  :class:`cvxcla._linalg.SymmetricOperator`, the loop's backend contract.
+- builders (:mod:`cvxcla.operators.builders`) that assemble the right vendored cvx-linalg
   operator from CLA / LASSO inputs, kept under the familiar ``*Covariance`` names.
 - :func:`bordered_solve` and :func:`cross`, the parametric-path helpers built on
   the operator protocol, and :func:`orthonormal_rows`, which restates a constraint

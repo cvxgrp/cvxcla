@@ -12,7 +12,6 @@ from functools import cached_property
 from typing import cast
 
 import numpy as np
-from cvx.linalg import DenseOperator
 from numpy.typing import NDArray
 
 from ._builders import ProblemBuilder
@@ -20,6 +19,7 @@ from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_c
 from ._events import roundoff_events_at_zero, segment_events
 from ._kkt import Segment, critical_segment
 from ._leverage import LeverageLift, SignedLift, mask_leg_events, tighten_at_minimum_gross
+from ._linalg import DenseOperator
 from ._projection import project_feasible
 from .errors import InfeasibleProblemError
 from .first import classify_vertex, first_turning_point, reject_degenerate_vertex, vertex_partition
@@ -93,6 +93,10 @@ def _own_inputs(cla: "CLA") -> None:
 
     Args:
         cla: The problem being constructed.
+
+    Raises:
+        TypeError: If the covariance is an operator (it has ``solve_free``) that does
+            not subclass ``QuadraticForm``, such as one built with ``cvx-linalg``.
     """
     for name in ("mean", "lower_bounds", "upper_bounds", "a", "b"):
         object.__setattr__(cla, name, _owned(getattr(cla, name)))  # frozen dataclass
@@ -100,6 +104,13 @@ def _own_inputs(cla: "CLA") -> None:
         if getattr(cla, name) is not None:
             object.__setattr__(cla, name, _owned(getattr(cla, name)))
     if not isinstance(cla.covariance, QuadraticForm):
+        if hasattr(cla.covariance, "solve_free"):
+            msg = (
+                f"covariance is an operator ({type(cla.covariance).__name__}) but not a "
+                "cvxcla.QuadraticForm: cvxcla no longer depends on cvx-linalg, so a backend "
+                "must subclass cvxcla.QuadraticForm (see cvxcla.operators for the bundled ones)"
+            )
+            raise TypeError(msg)
         object.__setattr__(cla, "covariance", _owned(cla.covariance))
 
 
