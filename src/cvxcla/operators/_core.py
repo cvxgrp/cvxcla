@@ -1,14 +1,14 @@
-"""Operator protocol alias and the parametric-path helpers built on cvx-linalg.
+"""Operator protocol alias and the parametric-path helpers built on vendored cvx-linalg.
 
-The parametric active-set path tracer reaches its Hessian through the cvx-linalg
+The parametric active-set path tracer reaches its Hessian through the vendored
 symmetric-operator protocol (``matvec`` / ``block_matvec`` / ``solve_free`` /
 ``rcond_free``). :data:`QuadraticForm` is that contract; :data:`CovarianceOperator`
 is a backward-compatible alias for the portfolio (covariance) setting. The
-concrete backends live in :mod:`cvx.linalg`; :mod:`cvxcla.operators.builders`
+concrete backends live in :mod:`cvxcla._linalg`; :mod:`cvxcla.operators.builders`
 assembles them from CLA / LASSO inputs.
 
 The generic linear algebra -- the bordered KKT (Schur complement) solve and the
-affine projection -- also lives in :mod:`cvx.linalg`. What remains here is the
+affine projection -- also lives in :mod:`cvxcla._linalg`. What remains here is the
 thin homotopy-specific glue: adapting the loop's boolean masks to the operators'
 integer-index API, and packing the constant / ``lambda``-slope pair of a
 parametric segment into the shared multi-RHS solve.
@@ -17,10 +17,11 @@ parametric segment into the shared multi-RHS solve.
 from __future__ import annotations
 
 import numpy as np
-from cvx.linalg import SymmetricOperator
-from cvx.linalg import bordered_solve as _bordered_solve
 from numpy.typing import NDArray
 from scipy.linalg import solve_triangular  # type: ignore[import-untyped]
+
+from .._linalg import SymmetricOperator
+from .._linalg import bordered_solve as _bordered_solve
 
 # The Hessian contract for a parametric active-set path. In the CLA it is the
 # covariance ``Sigma``; in a LASSO / LARS path it is the Gram matrix ``X.T @ X``.
@@ -74,7 +75,7 @@ def bordered_solve(
 ]:
     """Solve the bordered KKT system for a parametric segment's constant and slope parts.
 
-    A thin adapter over :func:`cvx.linalg.bordered_solve`: it converts the loop's
+    A thin adapter over :func:`cvxcla._linalg.bordered_solve`: it converts the loop's
     boolean *free* mask to integer indices and packs the constant and ``lambda``-slope
     right-hand sides as the two columns of one multi-RHS solve, so ``H_FF`` and the
     Schur complement are factorised once. Returns

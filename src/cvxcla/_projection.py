@@ -15,9 +15,9 @@ calls :func:`project_feasible` at every turning point.
 from __future__ import annotations
 
 import numpy as np
-from cvx.linalg import AffineProjection
 from numpy.typing import NDArray
 
+from ._linalg import AffineProjection
 from .errors import ProjectionError
 from .operators import orthonormal_rows
 

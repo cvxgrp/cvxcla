@@ -129,23 +129,10 @@ wheels = [
 ]
 
 [[package]]
-name = "cvx-linalg"
-version = "1.1.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/5b/bf/a2d32e50767c72c39fd108a9487ee36ea1bf8c50b40feb61b029831dda0c/cvx_linalg-1.1.3.tar.gz", hash = "sha256:f85e92894942e8f143e8eb8c930979d5b6d7bd165155919583f319c97d24a7aa", size = 43877, upload-time = "2026-11-04T07:04:38.623Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/aa/a9/19e078040aaf1ef10d5007b032c1392dffb167d3f1b54b4324c327e9ebdf/cvx_linalg-1.1.3-py3-none-any.whl", hash = "sha256:f76067ab49ea5ff12087f0011cbc44106a1e7d0a6c6e4e9d3617e4f5ee89ec9d", size = 57277, upload-time = "2026-11-04T07:04:37.309Z" },
-]
-
-[[package]]
 name = "cvxcla"
 source = { editable = "." }
 default-groups = ["dev", "test"]
 dependencies = [
-    { name = "cvx-linalg" },
     { name = "numpy" },
     { name = "scipy" },
 ]
@@ -173,7 +160,6 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cvx-linalg", specifier = ">=1.1.1" },
     { name = "kaleido", marker = "extra == 'plot'", specifier = "==1.5.2" },
     { name = "numpy", specifier = ">=2.0.0" },
     { name = "plotly", marker = "extra == 'plot'", specifier = ">=6.0.1" },

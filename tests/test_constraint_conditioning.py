@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from cvx.linalg import DenseOperator
-from cvx.linalg import bordered_solve as plain_bordered_solve
 
 from cvxcla import CLA, DegenerateProblemError
+from cvxcla._linalg import DenseOperator
+from cvxcla._linalg import bordered_solve as plain_bordered_solve
 from cvxcla.operators import bordered_solve, orthonormal_rows
 
 N = 40

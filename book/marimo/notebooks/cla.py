@@ -6,7 +6,6 @@
 #     "plotly==6.7.0",
 #     "polars==1.44.1",
 #     "jquantstats==0.11.0",
-#     "cvx-linalg>=0.9.3",
 #     "cvxcla"
 # ]
 #

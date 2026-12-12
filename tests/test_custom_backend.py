@@ -1,7 +1,7 @@
 """A user-defined covariance backend, written against the public protocol only.
 
 ``CLA`` reaches the covariance through :data:`cvxcla.QuadraticForm` (the
-:class:`cvx.linalg.SymmetricOperator` contract). A backend subclasses it and
+:class:`cvxcla._linalg.SymmetricOperator` contract). A backend subclasses it and
 implements five members -- ``n``, ``matvec``, ``block_matvec``, ``solve_free`` and
 ``rcond_free`` -- and ``CLA`` then uses it in place of a dense matrix without any
 change to the algorithm. The example here is a block-diagonal covariance (assets in
@@ -120,3 +120,23 @@ def test_custom_backend_traces_the_dense_frontier(blocks, constraints):
     dense = _weights(block_diag(*blocks), mean, **kwargs)
     assert custom.shape == dense.shape
     np.testing.assert_allclose(custom, dense, atol=1e-10)
+
+
+def test_foreign_operator_is_refused():
+    """An operator that does not subclass QuadraticForm (e.g. from cvx-linalg) is refused by name."""
+
+    class Foreign:
+        n = 2
+
+        def solve_free(self, free, rhs):  # pragma: no cover - never called
+            return rhs
+
+    with pytest.raises(TypeError, match=r"^covariance is an operator \(Foreign\) but not a cvxcla.QuadraticForm"):
+        CLA(
+            mean=np.array([0.1, 0.2]),
+            covariance=Foreign(),
+            lower_bounds=np.zeros(2),
+            upper_bounds=np.ones(2),
+            a=np.ones((1, 2)),
+            b=np.ones(1),
+        )

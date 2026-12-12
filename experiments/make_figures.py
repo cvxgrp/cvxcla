@@ -266,7 +266,7 @@ class _FactorModel:
     """The parameters of ``Sigma = diag(d) + U diag(delta) U^T``.
 
     Kept here rather than read back off the ``FactorCovariance`` operator, which
-    since cvxcla 2.0 is a ``cvx.linalg.FactorOperator`` with no public ``d``/``u``/``delta``.
+    since cvxcla 2.0 is a ``FactorOperator`` (``cvxcla._linalg``) with no public ``d``/``u``/``delta``.
     """
 
     d: np.ndarray
