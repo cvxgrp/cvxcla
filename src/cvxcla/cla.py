@@ -138,17 +138,50 @@ def _check_finite_inputs(cla: "CLA") -> None:
             raise ValueError(msg)
 
 
+def _covariance_shape(covariance: NDArray[np.float64] | QuadraticForm) -> tuple[int, ...]:
+    """Return the shape of a dense covariance, or ``(n, n)`` for a ``QuadraticForm`` backend."""
+    if isinstance(covariance, QuadraticForm):
+        return (covariance.n, covariance.n)
+    return np.shape(covariance)
+
+
 def _check_shapes(cla: "CLA") -> None:
-    """Refuse mis-shaped inequality and benchmark data.
+    """Refuse mis-shaped inputs, naming the argument at fault.
+
+    ``n`` is the length of ``mean``. Without this check a mis-shaped input surfaced as
+    a NumPy broadcasting or ``LinAlgError`` deep inside the first solve. ``a`` may be a
+    single row given as a vector, and ``b`` a scalar.
 
     Args:
         cla: The problem being constructed.
 
     Raises:
-        ValueError: If ``g`` does not have ``n`` columns, ``h`` does not match the rows
-            of ``g``, or ``q`` does not have ``n`` entries.
+        ValueError: If ``mean`` is not a non-empty vector, the covariance is not
+            ``n x n``, a bound does not have ``n`` entries, ``a`` does not have ``n``
+            columns, ``b`` does not match the rows of ``a``, ``g`` does not have ``n``
+            columns, ``h`` does not match the rows of ``g``, or ``q`` does not have
+            ``n`` entries.
     """
+    if cla.mean.ndim != 1 or cla.mean.shape[0] == 0:
+        msg = f"mean must be a non-empty vector of length n, got shape {cla.mean.shape}"
+        raise ValueError(msg)
     n = cla.dimension
+    shape = _covariance_shape(cla.covariance)
+    if shape != (n, n):
+        msg = f"mean and covariance disagree: mean has {n} entries, so covariance must be {n} x {n}, got shape {shape}"
+        raise ValueError(msg)
+    for name in ("lower_bounds", "upper_bounds"):
+        bound = getattr(cla, name)
+        if bound.shape != (n,):
+            msg = f"{name} must have one entry per asset ({n}), got shape {bound.shape}"
+            raise ValueError(msg)
+    a = np.atleast_2d(cla.a)
+    if a.ndim != 2 or a.shape[1] != n:
+        msg = f"a must have {n} columns, got shape {cla.a.shape}"
+        raise ValueError(msg)
+    if np.atleast_1d(cla.b).shape != (a.shape[0],):
+        msg = f"b must have one entry per row of a ({a.shape[0]}), got shape {cla.b.shape}"
+        raise ValueError(msg)
     if cla.g_matrix.shape[1] != n:
         msg = f"g must have {n} columns, got shape {cla.g_matrix.shape}"
         raise ValueError(msg)
@@ -161,16 +194,20 @@ def _check_shapes(cla: "CLA") -> None:
 
 
 def _check_options(cla: "CLA") -> None:
-    """Refuse an invalid ``stop`` or ``leverage``, or the two combined.
+    """Refuse an invalid ``tol``, ``stop`` or ``leverage``, or ``stop`` with ``leverage``.
 
     Args:
         cla: The problem being constructed.
 
     Raises:
-        ValueError: If ``stop`` is not an asset index, ``leverage`` is not a positive
-            finite number, or ``stop`` is combined with ``leverage``.
+        ValueError: If ``tol`` is not a positive finite number, ``stop`` is not an
+            asset index, ``leverage`` is not a positive finite number, or ``stop`` is
+            combined with ``leverage``.
     """
     n = cla.dimension
+    if not (np.isfinite(cla.tol) and cla.tol > 0):
+        msg = f"tol must be a positive finite number, got {cla.tol}"
+        raise ValueError(msg)
     if cla.stop is not None and not 0 <= cla.stop < n:
         msg = f"stop must be an asset index in [0, {n}), got {cla.stop}"
         raise ValueError(msg)
@@ -402,11 +439,10 @@ class CLA(InequalityConstrained):
         ``a`` and ``b`` then hold the reduced system.
 
         Raises:
-            ValueError: If the inequality matrix ``g`` and vector ``h`` have
-                mismatched or wrong shapes, ``leverage`` is not a positive finite
-                number, ``stop`` is not an asset index or is combined with
-                ``leverage``, ``q`` does not have ``n`` entries, or an input is not
-                finite (see :func:`_check_finite_inputs`).
+            ValueError: If an input has the wrong shape (see :func:`_check_shapes`),
+                ``tol`` or ``leverage`` is not a positive finite number, ``stop`` is
+                not an asset index or is combined with ``leverage``, or an input is
+                not finite (see :func:`_check_finite_inputs`).
             InfeasibleProblemError: If the constraints admit no portfolio, including
                 an equality system whose dependent rows contradict the others.
             DegenerateProblemError: If the problem is feasible but outside the
@@ -415,8 +451,8 @@ class CLA(InequalityConstrained):
 
         """
         _own_inputs(self)
-        _check_finite_inputs(self)
         _check_shapes(self)
+        _check_finite_inputs(self)
         _check_options(self)
         a, b = _independent_equalities(np.atleast_2d(np.asarray(self.a, dtype=np.float64)), np.atleast_1d(self.b))
         a.setflags(write=False)
