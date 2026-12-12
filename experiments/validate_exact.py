@@ -1,3 +1,13 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxcla==2.7.1",
+#     "cvxpy==1.9.3",
+#     "numpy==2.4.6",
+#     "pandas==3.0.3",
+#     "pyarrow==24.0.0",
+# ]
+# ///
 """Validate that the CLA frontier is exact, against a per-lambda QP solver.
 
 The CLA claims to return the *exact* efficient frontier: between consecutive

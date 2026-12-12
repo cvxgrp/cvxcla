@@ -1,3 +1,9 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "mosek==11.2.9",
+# ]
+# ///
 """Basic Linear Optimization Example using MOSEK Fusion API.
 
 This script demonstrates how to solve a simple linear programming problem using MOSEK's Fusion API.

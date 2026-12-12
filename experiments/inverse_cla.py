@@ -1,3 +1,10 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxcla==2.7.1",
+#     "numpy==2.4.6",
+# ]
+# ///
 """An incremental-inverse CLA baseline that isolates solve-vs-inverse (issue #671).
 
 ``cvxcla``'s dense backend re-solves a fresh block-eliminated KKT system at every

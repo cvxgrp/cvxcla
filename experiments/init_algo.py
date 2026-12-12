@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxcla==2.7.1",
+#     "loguru==0.8.0",
+#     "numpy==2.4.6",
+# ]
+# ///
 """Initial Algorithm Comparison Experiment.
 
 This script compares two different implementations of the algorithm for finding

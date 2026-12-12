@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxcla==2.7.1",
+#     "cvxpy==1.9.3",
+#     "numpy==2.4.6",
+# ]
+# ///
 """Validate the constrained LASSO path against a per-lambda general QP solver.
 
 ``cvxcla.Lasso`` traces the LASSO regularisation path through the same parametric

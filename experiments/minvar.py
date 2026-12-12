@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxpy==1.9.3",
+#     "loguru==0.8.0",
+#     "numpy==2.4.6",
+# ]
+# ///
 """Minimum Variance Portfolio Optimization Experiment.
 
 This script demonstrates different methods to solve the minimum variance portfolio optimization problem:

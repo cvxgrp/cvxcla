@@ -1,3 +1,10 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxcla==2.7.1",
+#     "numpy==2.4.6",
+# ]
+# ///
 """Benchmark the dense vs the factor covariance backend of the CLA.
 
 Traces the full efficient frontier of random diagonal-plus-low-rank problems

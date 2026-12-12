@@ -182,29 +182,13 @@ allow_dirty = false
 commit = false
 tag = false
 
-# The paper's reproduction script pins cvxcla in its PEP 723 header; move that pin
-# with every release so `uv run experiments/make_figures.py` uses the latest version.
+# Every experiment pins cvxcla in its PEP 723 header; move those pins with every
+# release so `uv run experiments/<script>.py` uses the version just released. Scripts
+# that do not use cvxcla (fetch_sp500.py, the MOSEK examples, ...) have no pin, hence
+# ignore_missing_version; tests/test_experiments.py checks that every script that
+# imports cvxcla does pin it, all at the same version.
 [[tool.bumpversion.files]]
-filename = "experiments/make_figures.py"
+glob = "experiments/*.py"
 search = '"cvxcla=={current_version}",'
 replace = '"cvxcla=={new_version}",'
-
-[[tool.bumpversion.files]]
-filename = "experiments/bldp_gap.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
-
-[[tool.bumpversion.files]]
-filename = "experiments/bldp_agree.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
-
-[[tool.bumpversion.files]]
-filename = "experiments/bldp_fair.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
-
-[[tool.bumpversion.files]]
-filename = "experiments/markowitz_todd.py"
-search = '"cvxcla=={current_version}",'
-replace = '"cvxcla=={new_version}",'
+ignore_missing_version = true

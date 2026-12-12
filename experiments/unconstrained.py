@@ -1,3 +1,10 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "loguru==0.8.0",
+#     "numpy==2.4.6",
+# ]
+# ///
 """Unconstrained Mean-Variance Portfolio Optimization Experiment.
 
 This script explores the analytical solution to the unconstrained mean-variance portfolio

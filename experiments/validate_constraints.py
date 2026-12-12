@@ -1,3 +1,11 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxcla==2.7.1",
+#     "cvxpy==1.9.3",
+#     "numpy==2.4.6",
+# ]
+# ///
 """Validate the CLA frontier under general linear constraints (multi-row A, G w <= h).
 
 The paper claims the turning-point loop traces the *exact* frontier not only for

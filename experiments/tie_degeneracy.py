@@ -1,3 +1,10 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxcla==2.7.1",
+#     "numpy==2.4.6",
+# ]
+# ///
 """Stress the CLA on tie-heavy and constraint-heavy problems and report the envelope.
 
 The rank/conditioning degeneracy axis is characterised by ``degeneracy_boundary.py``

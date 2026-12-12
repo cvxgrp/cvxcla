@@ -1,3 +1,12 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "cvxcla==2.7.1",
+#     "jquantstats==0.13.1",
+#     "numpy==2.4.6",
+#     "polars==1.44.2",
+# ]
+# ///
 """Score CLA frontier portfolios out-of-sample with jQuantStats.
 
 The CLA reports what a portfolio is *expected* to do: `Frontier` exposes the

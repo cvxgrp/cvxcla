@@ -1,3 +1,10 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#     "mosek==11.2.9",
+#     "numpy==2.4.6",
+# ]
+# ///
 """Portfolio Optimization - Efficient Frontier Computation.
 
 This script implements a basic portfolio optimization model using MOSEK's Fusion API.

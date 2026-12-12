@@ -1,12 +1,12 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#     "lxml>=6.0.2",
-#     "pandas>=2.3.3",
-#     "polars>=1.20",
+#     "lxml==6.2.1",
+#     "pandas==3.0.3",
+#     "polars==1.44.2",
 #     "polars-yahoo==0.2.0",
-#     "pyarrow>=21.0.0",
-#     "requests>=2.32.5",
+#     "pyarrow==24.0.0",
+#     "requests==2.34.2",
 # ]
 # ///
 """Fetch S&P 500 constituent daily returns via Wikipedia + polars-yahoo.
