@@ -1,8 +1,8 @@
-"""Builders that assemble cvx-linalg symmetric operators from CLA / LASSO inputs.
+"""Builders that assemble vendored cvx-linalg symmetric operators from CLA / LASSO inputs.
 
 These replace the former operator *classes*. The numerics -- matrix-vector and
 block products, free-block solves (Cholesky, Woodbury, maintained inverse), and
-the reciprocal-condition check -- now live in :mod:`cvx.linalg`. Here we only
+the reciprocal-condition check -- now live in :mod:`cvxcla._linalg`. Here we only
 build the right operator from the domain inputs: a covariance matrix, a
 returns / data matrix, or a factor model. The backward-compatible names
 ``DenseCovariance`` / ``IncrementalDenseCovariance`` / ``GramCovariance`` /
@@ -12,8 +12,9 @@ returns / data matrix, or a factor model. The backward-compatible names
 from __future__ import annotations
 
 import numpy as np
-from cvx.linalg import DenseOperator, FactorOperator, GramOperator, IncrementalDenseOperator
 from numpy.typing import NDArray
+
+from .._linalg import DenseOperator, FactorOperator, GramOperator, IncrementalDenseOperator
 
 
 def _symmetric_matrix(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -36,7 +37,7 @@ def _symmetric_matrix(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
 
 
 def dense_covariance(matrix: NDArray[np.float64]) -> DenseOperator:
-    """Build a :class:`~cvx.linalg.DenseOperator` from an explicit symmetric covariance.
+    """Build a :class:`~cvxcla._linalg.DenseOperator` from an explicit symmetric covariance.
 
     Args:
         matrix: A symmetric ``(n, n)`` covariance matrix.
@@ -67,7 +68,7 @@ def dense_covariance(matrix: NDArray[np.float64]) -> DenseOperator:
 
 
 def incremental_dense_covariance(matrix: NDArray[np.float64]) -> IncrementalDenseOperator:
-    """Build an :class:`~cvx.linalg.IncrementalDenseOperator` (maintained free-block inverse).
+    """Build an :class:`~cvxcla._linalg.IncrementalDenseOperator` (maintained free-block inverse).
 
     A drop-in alternative to :func:`dense_covariance` for a loop that changes its
     free set one index at a time; see the operator's own caveats on numerics.
@@ -98,7 +99,7 @@ def incremental_dense_covariance(matrix: NDArray[np.float64]) -> IncrementalDens
 
 
 def gram_covariance(returns: NDArray[np.float64], ridge: float = 0.0) -> GramOperator:
-    """Build a :class:`~cvx.linalg.GramOperator` for the sample covariance of *returns*.
+    """Build a :class:`~cvxcla._linalg.GramOperator` for the sample covariance of *returns*.
 
     The sample covariance ``X_c.T X_c / (T - 1)`` (``X_c`` the column-centered
     ``(T, n)`` data) is realised by absorbing the scale into the factor:
@@ -158,7 +159,7 @@ def factor_covariance(
     u: NDArray[np.float64],
     delta: NDArray[np.float64],
 ) -> FactorOperator:
-    """Build a :class:`~cvx.linalg.FactorOperator` for ``Sigma = diag(d) + U Delta U.T``.
+    """Build a :class:`~cvxcla._linalg.FactorOperator` for ``Sigma = diag(d) + U Delta U.T``.
 
     ``Delta`` is folded into the loadings before the operator is built: with
     ``Delta = V Lambda V.T`` the operator stores ``U' = U V_+ Lambda_+^{1/2}`` (the
@@ -262,7 +263,7 @@ def factor_covariance(
 
 
 # Backward-compatible names: the operator *classes* are gone, but the familiar
-# constructor-style names remain as builders returning cvx-linalg operators.
+# constructor-style names remain as builders returning vendored cvx-linalg operators.
 DenseCovariance = dense_covariance
 IncrementalDenseCovariance = incremental_dense_covariance
 GramCovariance = gram_covariance
