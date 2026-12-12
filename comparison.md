@@ -67,7 +67,7 @@ inverse once *outside* its loop, so the per-candidate rebuild is specific to the
 
 ### Measured: where the gap comes from (#869, track 1)
 
-[`experiments/bldp_gap.py`](experiments/bldp_gap.py) re-measures the gap and
+[`experiments/bldp/bldp_gap.py`](experiments/bldp/bldp_gap.py) re-measures the gap and
 breaks it down. It uses PyPortfolioOpt 1.6.0, numpy 2.4.6 (Accelerate) and
 cvxcla 2.6.0 on an Apple M4 Pro, with the factor-model problems of the paper's
 scaling figure (K = 10, long-only, budget), 3 seeds × 3 repeats per size, and
@@ -117,7 +117,7 @@ over seeds is within ±10%.
   the 18 runs of that variant never terminate. The shipped code finished on all
   18 problems, but only by the luck of its rounding. (While checking the
   vectorised variants against cvxcla, the experiment also found that
-  `experiments/inverse_cla.py` used an absolute 1e-5 tie window on λ that
+  `experiments/bldp/inverse_cla.py` used an absolute 1e-5 tie window on λ that
   stepped past turning points from n = 160 on, with weights down to −5e-6 under
   a zero bound. It now uses 1e-9.)
 - **Not measured:** other CPUs or BLAS builds (`--threads` is available but was
@@ -126,7 +126,7 @@ over seeds is within ±10%.
 
 ### Measured: do they compute the same frontier? (#869, track 2)
 
-[`experiments/bldp_agree.py`](experiments/bldp_agree.py) feeds the same `mean`,
+[`experiments/bldp/bldp_agree.py`](experiments/bldp/bldp_agree.py) feeds the same `mean`,
 `covariance`, `lB` and `uB` to PyPortfolioOpt 1.6.0's `CLA` and to cvxcla 2.7.0. It
 checks each trace on its own against CVXPY 1.9.3 / Clarabel 0.11.1 at tolerance
 1e-12, at every turning point and every segment midpoint, and compares the two
@@ -225,7 +225,7 @@ running from ∞ to 0, and a relative objective gap below 1e-8 everywhere.
   set `w[i_in]=bi_in`, and `purgeExcess` compares with `mu<mu_`. The `TypeError`
   failures on tied means are Python 3's: Python 2 lets `None` compare below
   every number, so the 2013 code proceeds there; what it returns was not tested.
-- **BLdP's own example.** [`experiments/markowitz_todd.py`](experiments/markowitz_todd.py)
+- **BLdP's own example.** [`experiments/bldp/markowitz_todd.py`](experiments/bldp/markowitz_todd.py)
   runs the Markowitz–Todd 10-asset example of BLdP's Tables 1–2. Shipped BLdP,
   BLdP with the stale-weight fix and cvxcla all reproduce Table 2 to its 3 printed
   decimals, the maximum Sharpe ratio 4.4535 at risk 0.2274 and the minimum-variance
@@ -238,7 +238,7 @@ running from ∞ to 0, and a relative objective gap below 1e-8 everywhere.
 
 ### Measured: is the comparison apples to apples? (#869, track 3)
 
-[`experiments/bldp_fair.py`](experiments/bldp_fair.py) re-times the gap with every
+[`experiments/bldp/bldp_fair.py`](experiments/bldp/bldp_fair.py) re-times the gap with every
 rung restricted to BLdP's own problem class: dense Σ, box bounds and one budget
 row. It uses the K = 10 factor problems of track 1, n = 20 to 320, 3 seeds × 3
 repeats, each in a fresh process, on the same M4 Pro, Python 3.12 and numpy 2.4.6
@@ -272,7 +272,7 @@ stack. It asks which parts of the gap are cvxcla's to claim.
   BLdP slow.
 - **What cvxcla's architecture is entitled to claim.** None of the formula factor
   is specific to cvxcla: a minimal vectorised CLA (`vec-fresh`, in
-  `experiments/inverse_cla.py`) has it too.
+  `experiments/bldp/inverse_cla.py`) has it too.
   cvxcla's own contribution is the last column. It is 4.3× *slower* than the
   minimal code at n = 20 and 1.24× faster at n = 320, crossing over near n = 250.
   A cProfile of cvxcla shows where its extra time goes:

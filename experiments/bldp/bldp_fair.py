@@ -75,10 +75,10 @@ ratios are medians over seeds. A run that cycles or times out is reported, not
 timed, and ratios use only the seeds on which both rungs finished.
 
 Usage:
-    uv run experiments/bldp_fair.py                          # A-C, n = 20..320
-    uv run experiments/bldp_fair.py --threads 1              # same, single-threaded BLAS
-    uv run experiments/bldp_fair.py --stacks 3.12:1.26.4 3.12:2.4.6 3.14:2.4.6
-    uv run experiments/bldp_fair.py --json out.json
+    uv run experiments/bldp/bldp_fair.py                          # A-C, n = 20..320
+    uv run experiments/bldp/bldp_fair.py --threads 1              # same, single-threaded BLAS
+    uv run experiments/bldp/bldp_fair.py --stacks 3.12:1.26.4 3.12:2.4.6 3.14:2.4.6
+    uv run experiments/bldp/bldp_fair.py --json out.json
 """
 
 from __future__ import annotations

@@ -374,7 +374,7 @@ def main() -> None:
         "\n       'misses a vertex' means that library's frontier cuts a corner off the other's."
         "\nAn exception name in a time column means that library raised it."
         "\nfactor-op-5000 is cvxcla only: PyPortfolioOpt needs the dense n x n matrix."
-        "\nHow much of the speedup survives fixing PyPortfolioOpt's bugs: experiments/bldp_fair.py.\n"
+        "\nHow much of the speedup survives fixing PyPortfolioOpt's bugs: experiments/bldp/bldp_fair.py.\n"
     )
     print(f"Please paste this into {RESULTS_URL} :\n")
     print("```text")

@@ -31,7 +31,7 @@ with the stale-weight fix (``bldp-fix-w``) and ``cvxcla``, and for each
   portfolios.
 
 Usage:
-    uv run experiments/markowitz_todd.py
+    uv run experiments/bldp/markowitz_todd.py
 """
 
 from __future__ import annotations

@@ -80,10 +80,10 @@ measurement. Error bars are the min--max of those medians over seeds, i.e. they
 show problem-instance variation, which dominates timer noise here.
 
 Usage:
-    uv run experiments/bldp_gap.py                       # n = 20..320, 3 seeds
-    uv run experiments/bldp_gap.py --sizes 20 40 80 160 320 640 --seeds 3
-    uv run experiments/bldp_gap.py --threads 1           # single-threaded BLAS (all workers)
-    uv run experiments/bldp_gap.py --json out.json --figure out.pdf
+    uv run experiments/bldp/bldp_gap.py                       # n = 20..320, 3 seeds
+    uv run experiments/bldp/bldp_gap.py --sizes 20 40 80 160 320 640 --seeds 3
+    uv run experiments/bldp/bldp_gap.py --threads 1           # single-threaded BLAS (all workers)
+    uv run experiments/bldp/bldp_gap.py --json out.json --figure out.pdf
 
 The hardware, Python, numpy and BLAS configuration are printed with the results;
 a timing is only meaningful together with them.

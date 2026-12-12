@@ -109,9 +109,9 @@ The BLdP traces run through the statement-for-statement copy of PyPortfolioOpt's
 trace would never return.
 
 Usage:
-    uv run experiments/bldp_agree.py
-    uv run experiments/bldp_agree.py --seeds 5 --json out.json
-    uv run experiments/bldp_agree.py --families generic conditioning --verbose
+    uv run experiments/bldp/bldp_agree.py
+    uv run experiments/bldp/bldp_agree.py --seeds 5 --json out.json
+    uv run experiments/bldp/bldp_agree.py --families generic conditioning --verbose
 """
 
 from __future__ import annotations
@@ -159,7 +159,7 @@ def _problem(label: str, mean: np.ndarray, cov: np.ndarray, lb: float | np.ndarr
 
 
 def _factor_cov(rng: np.random.Generator, n: int, k: int = N_FACTORS) -> np.ndarray:
-    """A well-conditioned positive-definite K-factor covariance (as in tie_degeneracy.py)."""
+    """A well-conditioned positive-definite K-factor covariance (as in the tie-degeneracy step of make_figures.py)."""
     u = rng.standard_normal((n, k)) / np.sqrt(n)
     delta = rng.uniform(0.5, 2.0, k) * n
     d = rng.uniform(0.5, 2.0, n)

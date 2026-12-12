@@ -30,9 +30,9 @@ CovarianceOperator = SymmetricOperator
 # The singularity threshold for ``rcond_free``. A genuinely rank-deficient free
 # block has a reciprocal condition number at round-off level (~1e-16); a
 # well-posed or merely near-degenerate block sits many orders above it (>= ~1e-4
-# across the degeneracy sweep in experiments/degeneracy_boundary.py). The 1e-12
-# cut sits in the wide gap between the two and is the conventional
-# numerical-singularity scale.
+# across the degeneracy sweep, the ``degeneracy`` step of the cvxcla paper's
+# make_figures.py, github.com/Jebel-Quant/lasso, preprints/cla). The 1e-12 cut sits
+# in the wide gap between the two and is the conventional numerical-singularity scale.
 RCOND_FLOOR = 1e-12  # pragma: no mutate
 
 
