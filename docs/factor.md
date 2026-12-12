@@ -64,12 +64,9 @@ returns → Marchenko–Pastur threshold → factors → exact frontier.
 
 Figure 2 and Table 1 of the paper time the full frontier with the dense and the
 factor backend as the problem grows, and Figure 3 and Table 2 as the factor rank
-grows. Both come from the paper's replication script:
-
-```bash
-uv run experiments/cla/make_figures.py scaling        # dense vs factor, n up to 2560
-uv run experiments/cla/make_figures.py rank-scaling   # factor rank at fixed n
-```
+grows. Both come from the `scaling` and `rank-scaling` steps of the paper's
+replication script, `make_figures.py`, in the
+[paper's repository](https://github.com/Jebel-Quant/lasso/tree/main/preprints/cla).
 
 At $n = 20{,}000$, $k = 100$ the dense path would need 3.2 GB for the
 covariance alone; the factor backend traces a frontier at that size in a
