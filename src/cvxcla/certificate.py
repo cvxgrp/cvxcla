@@ -53,7 +53,7 @@ OPTIMALITY_THRESHOLD = 1e-6  # pragma: no mutate
 Looser than :data:`PASS_THRESHOLD`: on an ill-conditioned covariance (eigenvalues near
 ``1e-9``) round-off alone leaves residuals up to a few ``1e-7`` on correct frontiers, while
 a trace that has left the frontier shows ``1e-4`` and more."""
-_ABOVE = (2.0, 4.0)  # multiples of the first finite lambda tested above it
+_ABOVE = (1.0, 2.0, 4.0)  # multiples of the first finite lambda at which the start is tested (see trace_points)
 
 _MatVec = Callable[[NDArray[np.float64]], NDArray[np.float64]]
 
@@ -326,8 +326,11 @@ def trace_points(cla: CLA) -> list[tuple[float, NDArray[np.float64]]]:
     """Return the ``(lambda, w)`` pairs :func:`certify` tests on a trace.
 
     Three interior points of every segment of positive length, interpolated between its
-    turning points, and the maximum-return vertex at two and four times the first finite
-    ``lambda``. Zero-length steps at a tie are skipped.
+    turning points, and the start at one, two and four times the first finite ``lambda``.
+    Zero-length steps at a tie are skipped. Above the first finite ``lambda`` the start is
+    held still, and the ``lambda`` at which a fixed point is optimal form an interval (its
+    KKT conditions are linear in ``lambda`` and the multipliers together), so the start
+    optimal at the first finite ``lambda`` and at four times it is optimal in between.
 
     Args:
         cla: A solved problem.

@@ -1,11 +1,11 @@
 """Every trace ends with a KKT check, and a frontier that fails it is refused.
 
 Round-off can lead the walk off its path without any per-step check noticing: the turning
-points stay feasible, but the segments between them are not optimal. The problem below is
-one of the smallest such cases a sweep over 1800 degenerate problems found; without the check
-the CLA returned its frontier silently. Most wrong frontiers in that sweep hinge on round-off
-and trace correctly under another BLAS, so the mechanism is also tested on a correct frontier
-moved off its path by hand. The check certifies the midpoint of every
+points stay feasible, but the segments between them are not optimal. A sweep over 1800
+degenerate problems found such frontiers, which the CLA returned silently. They have since
+been fixed (#1052; sector-cap seed 34 is now in ``tests/test_held_start.py``), and most of
+them hinged on round-off that another BLAS does not share, so the mechanism is tested on a
+correct frontier moved off its path by hand. The check certifies the midpoint of every
 segment (:func:`cvxcla.certificate.check_optimal`) and raises
 :class:`cvxcla.OptimalityError` above :data:`cvxcla.certificate.OPTIMALITY_THRESHOLD`.
 """
@@ -19,47 +19,8 @@ import numpy as np
 import pytest
 
 from cvxcla import CLA, NumericalError, OptimalityError
-from cvxcla.certificate import OPTIMALITY_THRESHOLD, PASS_THRESHOLD, certify, check_optimal, trace_points
+from cvxcla.certificate import PASS_THRESHOLD, certify, check_optimal, trace_points
 from cvxcla.cla import _InternalCLA
-
-
-def _coinciding_caps(seed: int = 34) -> dict[str, Any]:
-    """Sector caps at (a fraction of) the sum of the sector's upper bounds, with tied returns."""
-    rng = np.random.default_rng(seed)
-    n = int(rng.integers(8, 30))
-    k = int(rng.integers(2, 4))
-    loadings = rng.standard_normal((n, 2))
-    covariance = loadings @ loadings.T + np.diag(rng.uniform(0.1, 1, n))
-    mean = np.round(rng.standard_normal(n), int(rng.integers(0, 2)))
-    upper = np.full(n, rng.uniform(1.5, 3.0) / n)
-    sectors = np.array_split(rng.permutation(n), k)
-    g, h = np.zeros((k, n)), np.zeros(k)
-    for j, sector in enumerate(sectors):
-        g[j, sector] = 1.0
-        h[j] = upper[sector].sum() * rng.choice([1.0, 0.5, 0.75])
-    return {
-        "mean": mean,
-        "covariance": covariance,
-        "lower_bounds": np.zeros(n),
-        "upper_bounds": upper,
-        "a": np.ones((1, n)),
-        "b": np.ones(1),
-        "g": g,
-        "h": h,
-    }
-
-
-def test_a_frontier_off_its_path_is_refused() -> None:
-    """The trace raises instead of returning a frontier that is not optimal."""
-    with pytest.raises(OptimalityError, match="not optimal"):
-        CLA(**_coinciding_caps())
-
-
-def test_the_refused_frontier_really_is_wrong() -> None:
-    """Without the check the same trace completes, and the full certificate fails it by far."""
-    unchecked = _InternalCLA(**_coinciding_caps())
-    assert certify(unchecked).worst > 1e-2
-    assert not check_optimal(unchecked).holds(OPTIMALITY_THRESHOLD)
 
 
 def test_optimality_error_is_a_numerical_error() -> None:
@@ -91,8 +52,8 @@ def test_the_check_tests_one_midpoint_per_segment() -> None:
         for hi, lo in zip(cla.turning_points, cla.turning_points[1:], strict=False)
         if np.isfinite(hi.lamb) and hi.lamb > lo.lamb
     )
-    assert check_optimal(cla).points == segments + 2  # plus the vertex at 2 and 4 times the first lambda
-    assert len(trace_points(cla)) == 3 * segments + 2  # certify keeps all three interior points
+    assert check_optimal(cla).points == segments + 3  # plus the start at 1, 2 and 4 times the first lambda
+    assert len(trace_points(cla)) == 3 * segments + 3  # certify keeps all three interior points
     assert check_optimal(cla).holds(PASS_THRESHOLD)
     assert certify(cla).holds(PASS_THRESHOLD)
 

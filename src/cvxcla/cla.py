@@ -397,6 +397,12 @@ class CLA(InequalityConstrained):
         )
         end = face.turning_points[-1]
         weights, active_ineq = self._settle_face_end(end.weights, end.active_ineq)
+        # A row the maximum-return vertex binds stays active where it is still tight: the
+        # face trace's own row mean^T w = const can make it redundant there, so that trace
+        # may release it, but without it the returns of the free assets need not lie in the
+        # span of the active rows, and the first segment would not hold the point still.
+        tight = np.abs(self.g_matrix @ weights - self.h_vector) <= self.tol  # pragma: no mutate
+        active_ineq = active_ineq | (first.active_ineq & tight)
         free = (weights > self.lower_bounds + self.tol) & (weights < self.upper_bounds - self.tol)
         # Where the point sits on a vertex, complete the basis from the face trace's free set.
         rows = np.vstack([self.a, self.g_matrix[active_ineq]])
@@ -675,9 +681,27 @@ class CLA(InequalityConstrained):
         but not exactly feasible; the projection clears it and is a strict no-op for
         the well-posed turning points that are already feasible.
         """
+        rows = np.vstack([self.a, self.g_matrix[active_ineq]])
         if guard and not self._free_blocks_well_conditioned:
-            guard_degeneracy(self.covariance_operator, lamb, free, np.vstack([self.a, self.g_matrix[active_ineq]]))
-        weights = project_feasible(
+            guard_degeneracy(self.covariance_operator, lamb, free, rows)
+        projected = self._project(weights, active_ineq)
+        if not np.array_equal(projected, weights):
+            # The projection is a Euclidean one: it spreads a residual over every weight off
+            # its cap, so it lifts held weights a hair off their bounds. Where it acts, the
+            # rows are first restored on the free weights alone. A blocked weight off its
+            # bound by more than the tolerance is not held (the next segment frees it), so it
+            # is corrected as free.
+            gap = np.minimum(np.abs(weights - self.lower_bounds), np.abs(self.upper_bounds - weights))
+            held = ~free & (gap <= self.tol)  # pragma: no mutate
+            rhs = np.concatenate([self.b, self.h_vector[active_ineq]])
+            snapped = snap_to_bounds(weights, ~held, self.lower_bounds, self.upper_bounds, rows, rhs)
+            projected = self._project(snapped, active_ineq)
+        weights = projected
+        self._append(TurningPoint(lamb=lamb, weights=weights, free=free, active_ineq=active_ineq, nu=nu, eta=eta))
+
+    def _project(self, weights: NDArray[np.float64], active_ineq: NDArray[np.bool_]) -> NDArray[np.float64]:
+        """Project ``weights`` onto the feasible set (see :func:`cvxcla._projection.project_feasible`)."""
+        return project_feasible(
             weights,
             self.lower_bounds,
             self.upper_bounds,
@@ -687,7 +711,6 @@ class CLA(InequalityConstrained):
             self.h_vector,
             active_ineq,
         )
-        self._append(TurningPoint(lamb=lamb, weights=weights, free=free, active_ineq=active_ineq, nu=nu, eta=eta))
 
     @property
     def frontier(self) -> Frontier:
