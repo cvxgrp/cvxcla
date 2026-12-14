@@ -247,3 +247,50 @@ def segment_events(
         eta_floor=multiplier_floor,
     )
     return np.vstack([box, ineq])
+
+
+def mask_echo(
+    l_mat: NDArray[np.float64],
+    free_before: NDArray[np.bool_],
+    free_after: NDArray[np.bool_],
+    active_before: NDArray[np.bool_],
+    active_after: NDArray[np.bool_],
+    lam: float,
+    window: float,
+) -> NDArray[np.float64]:
+    """Drop the echo of the step just taken: its reverse event at the same ``lam``.
+
+    A step at ``lam`` flips one coordinate. In exact arithmetic that coordinate then
+    moves away from where it was, so its reverse event (back to the bound it left, or
+    off the bound it reached; for a row, release after entering or the reverse) cannot
+    lie at ``lam``. Round-off can still put one there, within the tie window, and firing
+    it restores the previous state, whose own event then fires again at the same ``lam``:
+    a two-cycle at a fixed ``lambda`` that the lowest-index tie-break does not prevent.
+    Only reverse events within ``window`` of ``lam`` are dropped; a genuine return at a
+    lower ``lambda`` still fires. Only the coordinates that differ between the two
+    states are touched, so this is a no-op when nothing flipped.
+
+    Args:
+        l_mat: The ``(n + p, 4)`` event matrix of the segment below ``lam``.
+        free_before: Free mask of the state before the step.
+        free_after: Free mask of the state after the step (the current one).
+        active_before: Active-row mask before the step.
+        active_after: Active-row mask after the step.
+        lam: The ``lambda`` of the step.
+        window: The tie window at ``lam`` (see :func:`cvxcla.pathtracer.tie_window`).
+
+    Returns:
+        A copy of ``l_mat`` with the echo events set to ``-inf``.
+    """
+    l_mat = l_mat.copy()
+    n = free_after.shape[0]
+    near = l_mat >= lam - window
+    reverse = np.zeros_like(near)
+    # A weight that left a bound must not return to one; one that reached a bound must not leave.
+    reverse[:n, :2] = (free_after & ~free_before)[:, None]
+    reverse[:n, 2:] = (free_before & ~free_after)[:, None]
+    # A row that entered must not release (column 1); one that released must not enter (column 0).
+    reverse[n:, 1] = active_after & ~active_before
+    reverse[n:, 0] = active_before & ~active_after
+    l_mat[reverse & near] = -np.inf
+    return l_mat
