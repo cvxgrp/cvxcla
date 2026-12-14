@@ -18,6 +18,8 @@ from scipy.optimize import minimize
 
 from cvxcla import CLA, DegenerateProblemError, DenseCovariance, FactorCovariance
 from cvxcla._leverage import LeverageLift, SignedLift, mask_leg_events
+from cvxcla.certificate import OPTIMALITY_THRESHOLD, certify
+from cvxcla.cla import _LeveragedCLA
 from cvxcla.first import first_vertex_lp
 from cvxcla.types import TurningPoint
 
@@ -438,23 +440,40 @@ def test_mask_leg_events():
     assert box[0, 2] == 2.0  # the input is not mutated
 
 
-def test_both_legs_freed_by_a_tie_is_a_degenerate_problem():
-    """A tie the leg mask misses frees both legs of an asset: a DegenerateProblemError, not numpy's LinAlgError.
+def test_a_tied_leveraged_start_nets_its_legs():
+    """A tied start on the lifted face is netted, so no asset starts with both legs free (#1051).
 
-    Duplicate blocks of assets with rounded returns under a leverage cap (issue #1051).
+    Duplicate blocks of assets with rounded returns under a leverage cap: the face trace, a
+    plain CLA on the lifted covariance, ended with both legs of one asset above zero, and the
+    first segment failed on a singular free block. Netted, the trace completes and certifies.
     """
     rng = np.random.default_rng(57)
     reps, block = int(rng.integers(3, 8)), int(rng.integers(2, 4))
     n = reps * block
     u = np.repeat(rng.standard_normal((reps, 3)), block, axis=0)
     mean = np.repeat(np.round(rng.standard_normal(reps), 1), block)
-    with pytest.raises(DegenerateProblemError, match="both legs"):
-        CLA(
-            mean=mean,
-            covariance=u @ u.T + 0.5 * np.eye(n),
-            lower_bounds=-np.full(n, 0.3),
-            upper_bounds=np.full(n, 0.4),
-            a=np.ones((1, n)),
-            b=np.ones(1),
-            leverage=rng.uniform(1.1, 2.0),
-        )
+    problem = {
+        "mean": mean,
+        "covariance": u @ u.T + 0.5 * np.eye(n),
+        "lower_bounds": -np.full(n, 0.3),
+        "upper_bounds": np.full(n, 0.4),
+        "a": np.ones((1, n)),
+        "b": np.ones(1),
+        "leverage": rng.uniform(1.1, 2.0),
+    }
+    starts = []
+    original = _LeveragedCLA._face_minimiser
+
+    def spy(self, first):
+        start = original(self, first)
+        starts.append((start, self._legs.partner))
+        return start
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_LeveragedCLA, "_face_minimiser", spy)
+        cla = CLA(**problem)
+    ((start, partner),) = starts
+    paired = partner >= 0
+    assert not (start.free[paired] & start.free[partner[paired]]).any()
+    assert np.minimum(start.weights[paired], start.weights[partner[paired]]).max() == 0.0
+    assert certify(cla).holds(OPTIMALITY_THRESHOLD)

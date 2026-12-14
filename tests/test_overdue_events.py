@@ -43,6 +43,29 @@ class TestFireOverdue:
         assert l_mat[0, 0] == 3.0
 
 
+class TestResolution:
+    """Below the trace's round-off floor, a gap in lambda is round-off, however large relative to lambda."""
+
+    def test_an_event_within_the_resolution_fires_now(self) -> None:
+        """Deep in a tail, a tiny absolute gap is a large relative one: it still fires."""
+        lam = 5.4e-12
+        l_mat = np.array([[lam + 4.6e-16, lam * 2.0]])  # relative gaps 8.5e-5 and 1
+        out = fire_overdue(l_mat, lam, resolution=1.5e-13)
+        np.testing.assert_array_equal(out, [[lam, lam * 2.0]])
+
+    def test_without_a_resolution_only_the_relative_gap_counts(self) -> None:
+        """The default resolution is zero: the rule is the relative one alone."""
+        lam = 5.4e-12
+        l_mat = np.array([[lam + 4.6e-16]])
+        np.testing.assert_array_equal(fire_overdue(l_mat, lam), l_mat)
+
+    def test_a_noise_level_slope_stays_dropped(self) -> None:
+        """A noise slope's crossing lies far above, beyond the resolution as well as the rate."""
+        lam = 2.7e-10
+        l_mat = np.array([[4.2e-9]])  # 15 times lam
+        np.testing.assert_array_equal(fire_overdue(l_mat, lam, resolution=1.5e-13), l_mat)
+
+
 def _rank_deficient(seed: int) -> dict[str, Any]:
     """A low-rank covariance (assets with no idiosyncratic risk) and returns tied by rounding."""
     rng = np.random.default_rng(seed)
@@ -100,7 +123,7 @@ def test_discarding_the_late_event_loops(monkeypatch: pytest.MonkeyPatch) -> Non
     Only one of the two looping problems loops on every platform: whether the other one
     does hinges on the BLAS's round-off.
     """
-    monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args: l_mat)
+    monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args, **kwargs: l_mat)
     with pytest.raises(CycleError, match="already visited"):
         CLA(**_rank_deficient(30))
 
@@ -108,6 +131,16 @@ def test_discarding_the_late_event_loops(monkeypatch: pytest.MonkeyPatch) -> Non
 @pytest.mark.parametrize("problem", FAILED)
 def test_discarding_the_late_event_breaks_the_trace(monkeypatch: pytest.MonkeyPatch, problem: dict[str, Any]) -> None:
     """With the late event discarded, as before, the trace breaks down."""
-    monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args: l_mat)
+    monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args, **kwargs: l_mat)
     with pytest.raises(CLAError):  # DegenerateProblemError or ProjectionError
         CLA(**problem)
+
+
+def test_a_late_event_deep_in_a_face_trace_tail_fires() -> None:
+    """Seed 155: a late event in the face trace's tail, at a relative gap of 1e-4, fires; the frontier certifies.
+
+    Its free weight is already past its cap at the current lambda, with a slope of 1e8. The
+    late-event rate alone left it dropped, the weight overshot its cap by ~1e-3 at lambda = 0,
+    and the start of the main trace failed the optimality check (#1052).
+    """
+    assert certify(CLA(**_rank_deficient(155))).holds(OPTIMALITY_THRESHOLD)

@@ -33,7 +33,7 @@ from numpy.typing import NDArray
 from .errors import CycleError, NumericalError
 
 # An event parameter within this many ulps of zero, relative to the first event, is lambda = 0.
-_ROUNDOFF_FLOOR = 100 * float(np.finfo(np.float64).eps)
+ROUNDOFF_FLOOR = 100 * float(np.finfo(np.float64).eps)
 
 
 @runtime_checkable
@@ -282,7 +282,7 @@ def trace(problem: ParametricProblem) -> None:
 
         sec, direction, lam = event
         if floor == 0.0:  # pragma: no mutate
-            floor = _ROUNDOFF_FLOOR * lam
+            floor = ROUNDOFF_FLOOR * lam
         state = problem.step(state, segment, sec, direction, lam)
         if ends_trace is not None and ends_trace(sec, direction):
             return

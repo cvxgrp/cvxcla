@@ -300,7 +300,9 @@ def mask_echo(
 OVERDUE_RATE = 1e-6
 
 
-def fire_overdue(l_mat: NDArray[np.float64], lam: float, rate: float = OVERDUE_RATE) -> NDArray[np.float64]:
+def fire_overdue(
+    l_mat: NDArray[np.float64], lam: float, rate: float = OVERDUE_RATE, resolution: float = 0.0
+) -> NDArray[np.float64]:
     """Fire now the events whose critical ``lambda`` lies just above the current one.
 
     The scans keep only events whose slope points the right way: a free weight moving
@@ -313,19 +315,25 @@ def fire_overdue(l_mat: NDArray[np.float64], lam: float, rate: float = OVERDUE_R
     to compensate, and the walk can loop on one event or leave the frontier. Such an event
     is moved to ``lam``, so it fires now.
 
-    Only events within ``rate * lam`` above ``lam`` are moved. An event far above ``lam``
-    comes from a slope at the noise level of the solve (its coordinate barely moves, so a
-    tiny overshoot projects to a distant crossing); firing it would pin a coordinate on a
-    noise reading, so it is left where the tracer discards it, as before.
+    Only events within ``rate * lam`` above ``lam``, or within ``resolution`` of it, are
+    moved. An event far above ``lam`` comes from a slope at the noise level of the solve
+    (its coordinate barely moves, so a tiny overshoot projects to a distant crossing);
+    firing it would pin a coordinate on a noise reading, so it is left where the tracer
+    discards it, as before. ``resolution`` is the finest ``lambda`` the trace resolves (its
+    round-off floor): deep in the tail of a nearly singular problem a weight slope of
+    ``1e8`` turns a round-off overshoot into a relative gap of ``1e-4``, but its absolute
+    gap stays far below that floor, while a noise-level slope's stays far above it.
 
     Args:
         l_mat: The event matrix of the segment below ``lam``.
         lam: The current ``lambda``; at ``inf`` (the first vertex) nothing is above it.
         rate: The largest relative gap above ``lam`` of an event fired now.
+        resolution: The largest absolute gap above ``lam`` of an event fired now.
 
     Returns:
         A copy of ``l_mat`` with those events at ``lam``.
     """
     l_mat = l_mat.copy()
-    l_mat[(l_mat > lam) & (l_mat <= lam + rate * abs(lam))] = lam  # pragma: no mutate
+    late = (l_mat > lam) & ((l_mat <= lam + rate * abs(lam)) | (l_mat <= lam + resolution))
+    l_mat[late] = lam  # pragma: no mutate
     return l_mat
