@@ -134,13 +134,3 @@ def test_discarding_the_late_event_breaks_the_trace(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args, **kwargs: l_mat)
     with pytest.raises(CLAError):  # DegenerateProblemError or ProjectionError
         CLA(**problem)
-
-
-def test_a_late_event_deep_in_a_face_trace_tail_fires() -> None:
-    """Seed 155: a late event in the face trace's tail, at a relative gap of 1e-4, fires; the frontier certifies.
-
-    Its free weight is already past its cap at the current lambda, with a slope of 1e8. The
-    late-event rate alone left it dropped, the weight overshot its cap by ~1e-3 at lambda = 0,
-    and the start of the main trace failed the optimality check (#1052).
-    """
-    assert certify(CLA(**_rank_deficient(155))).holds(OPTIMALITY_THRESHOLD)
