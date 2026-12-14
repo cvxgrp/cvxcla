@@ -181,9 +181,12 @@ def select_next_event(
         l_mat: The ``(n, k)`` matrix of candidate critical ``lambda`` values.
         lam: The current (upper) ``lambda`` bound on valid events.
         tol: Upper bound on the relative event-ordering tolerance.
-        scale: The natural scale of ``lambda``. Near ``lambda = 0`` the window is
-            taken relative to this scale rather than to ``|lambda|``, so it
-            does not shrink to nothing; ``1.0`` reproduces an absolute floor.
+        scale: The ``lambda`` below which the window stops shrinking: near ``lambda = 0``
+            it is taken relative to this value rather than to ``|lambda|``, so it does
+            not shrink to nothing; ``1.0`` reproduces an absolute floor. :func:`trace`
+            passes the problem's natural scale until its first event, then its
+            round-off floor, so a tail many decades below the natural scale keeps a
+            window relative to ``|lambda|``.
         floor: Events at or below this ``lambda`` are taken to be at ``lambda = 0``
             and end the trace. ``trace`` sets it relative to the first finite event,
             so a root that belongs at zero but rounds to a tiny positive value
@@ -269,7 +272,10 @@ def trace(problem: ParametricProblem) -> None:
             raise NumericalError(msg)  # pragma: no mutate
 
         segment = problem.segment(state)
-        event = select_next_event(problem.event_matrix(state, segment), lam, problem.tol, scale, floor, prefer)
+        # Once the first event fixes the round-off floor, the tie window is relative to |lambda|
+        # down to that floor rather than to ``scale``: tails can run many decades below it.
+        window_scale = scale if floor == 0.0 else floor  # pragma: no mutate
+        event = select_next_event(problem.event_matrix(state, segment), lam, problem.tol, window_scale, floor, prefer)
         if event is None:
             problem.finish(state, segment)
             return
