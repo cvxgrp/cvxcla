@@ -294,3 +294,38 @@ def mask_echo(
     reverse[n:, 0] = active_before & ~active_after
     l_mat[reverse & near] = -np.inf
     return l_mat
+
+
+# An event above the current lambda by at most this fraction of it is late by round-off.
+OVERDUE_RATE = 1e-6
+
+
+def fire_overdue(l_mat: NDArray[np.float64], lam: float, rate: float = OVERDUE_RATE) -> NDArray[np.float64]:
+    """Fire now the events whose critical ``lambda`` lies just above the current one.
+
+    The scans keep only events whose slope points the right way: a free weight moving
+    towards its bound as ``lambda`` falls, a held multiplier moving towards zero, an
+    inactive row's slack rising, an active row's multiplier falling. Such an event with a
+    critical ``lambda`` a hair above the current one has not been missed by the segment:
+    its coordinate is already past its threshold by round-off (a free weight a hair beyond
+    its bound). Discarding it, as a crossing outside the segment, loses it for good: the
+    weight runs on past its bound, the feasibility projection drags held weights off theirs
+    to compensate, and the walk can loop on one event or leave the frontier. Such an event
+    is moved to ``lam``, so it fires now.
+
+    Only events within ``rate * lam`` above ``lam`` are moved. An event far above ``lam``
+    comes from a slope at the noise level of the solve (its coordinate barely moves, so a
+    tiny overshoot projects to a distant crossing); firing it would pin a coordinate on a
+    noise reading, so it is left where the tracer discards it, as before.
+
+    Args:
+        l_mat: The event matrix of the segment below ``lam``.
+        lam: The current ``lambda``; at ``inf`` (the first vertex) nothing is above it.
+        rate: The largest relative gap above ``lam`` of an event fired now.
+
+    Returns:
+        A copy of ``l_mat`` with those events at ``lam``.
+    """
+    l_mat = l_mat.copy()
+    l_mat[(l_mat > lam) & (l_mat <= lam + rate * abs(lam))] = lam  # pragma: no mutate
+    return l_mat
