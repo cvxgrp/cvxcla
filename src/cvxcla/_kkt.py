@@ -247,6 +247,15 @@ def guard_active_rows(c: NDArray[np.float64], free_in: NDArray[np.bool_], lamb: 
     raise DegenerateProblemError(msg)
 
 
+def needs_dense(cov: QuadraticForm, free_in: NDArray[np.bool_], well_conditioned: bool) -> bool:
+    """Whether the free block is solved through the whole bordered system (see :func:`solve_kkt`).
+
+    Only when the covariance is not known to be well conditioned and this free block is
+    numerically singular.
+    """
+    return not well_conditioned and float(cov.rcond_free(np.flatnonzero(free_in))) < RCOND_FLOOR
+
+
 def critical_segment(
     cov: QuadraticForm,
     mean: NDArray[np.float64],
@@ -298,7 +307,7 @@ def critical_segment(
         state.free, state.weights, lower, upper, tol, allow_empty=rows.shape[0] == 0
     )
     guard_active_rows(rows, free_in, state.lamb)
-    dense = not well_conditioned and float(cov.rcond_free(np.flatnonzero(free_in))) < RCOND_FLOOR
+    dense = needs_dense(cov, free_in, well_conditioned)
     r_alpha, r_beta, gamma, delta, eta_alpha, eta_beta, nu_alpha, nu_beta = solve_kkt(
         cov, mean, a, b, g, h, free_in, fixed_weights, state.active_ineq, linear, dense
     )

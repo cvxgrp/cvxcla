@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from scipy.optimize import minimize
 
-from cvxcla import CLA, FactorCovariance, Lasso
+from cvxcla import CLA, CycleError, FactorCovariance, Lasso
 from cvxcla._events import event_ratios
 from cvxcla._kkt import active_set, solve_kkt
 from cvxcla._lasso_bounded import kkt_violation
@@ -75,21 +75,44 @@ class TestCLA:
             "b": b,
         }
 
+    @staticmethod
+    def _append_only_first(self, tp, tol=None):
+        """Keep only the first turning point, so the walk's state never changes."""
+        if not self.turning_points:
+            self.turning_points.append(tp)
+
     def test_iteration_cap_raises(self, simple_problem):
         """The safety cap raises if the event loop fails to terminate.
 
         ``_append`` is patched to keep only the first turning point, so the last
         turning point never changes: lambda is recomputed to the same positive
-        value every iteration and the loop runs until the ``max_iterations``
-        guard fires (the ``RuntimeError`` in ``__post_init__``).
+        value every iteration. With the cycle check switched off (no ``state_key``)
+        the loop runs until the ``max_iterations`` guard fires (the ``RuntimeError``
+        in ``__post_init__``).
         """
-
-        def append_only_first(self, tp, tol=None):
-            if not self.turning_points:
-                self.turning_points.append(tp)
-
-        with patch.object(CLA, "_append", append_only_first), pytest.raises(RuntimeError, match="failed to converge"):
+        with (
+            patch.object(CLA, "_append", self._append_only_first),
+            patch.object(CLA, "state_key", None),
+            pytest.raises(RuntimeError, match="failed to converge"),
+        ):
             CLA(**simple_problem)
+
+    def test_repeated_state_raises_cycle_error(self, simple_problem):
+        """The same stuck walk is caught as a cycle at its first repeat, long before the cap."""
+        calls = []
+        segment = CLA.segment
+
+        def counting_segment(self, state):
+            calls.append(state.lamb)
+            return segment(self, state)
+
+        with (
+            patch.object(CLA, "_append", self._append_only_first),
+            patch.object(CLA, "segment", counting_segment),
+            pytest.raises(CycleError, match="already visited"),
+        ):
+            CLA(**simple_problem)
+        assert len(calls) <= 3
 
     def test_cla_initialization(self, simple_problem):
         """Test that CLA can be initialized with valid inputs."""

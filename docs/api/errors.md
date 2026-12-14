@@ -12,6 +12,8 @@ argument.
 
 ::: cvxcla.NumericalError
 
+::: cvxcla.CycleError
+
 ::: cvxcla.FeasibilityError
 
 ::: cvxcla.ProjectionError

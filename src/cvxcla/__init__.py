@@ -16,6 +16,7 @@ from .certificate import KKTResiduals, certify
 from .cla import CLA
 from .errors import (
     CLAError,
+    CycleError,
     DegenerateProblemError,
     FeasibilityError,
     InfeasibleProblemError,
@@ -37,6 +38,7 @@ __all__ = [
     "CLA",
     "CLAError",
     "CovarianceOperator",
+    "CycleError",
     "DegenerateProblemError",
     "DenseCovariance",
     "FactorCovariance",

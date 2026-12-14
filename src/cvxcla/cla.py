@@ -20,9 +20,10 @@ from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_c
 from ._events import mask_echo, roundoff_events_at_zero, segment_events
 from ._face import FaceShift, tied_start
 from ._inputs import check_finite_inputs, check_options, check_shapes, independent_equalities, own_inputs
-from ._kkt import Segment, critical_segment
+from ._kkt import Segment, critical_segment, needs_dense
 from ._labels import as_names
 from ._leverage import LeverageLift, SignedLift, mask_leg_events, tighten_at_minimum_gross
+from ._lexico import event_gradients, lex_pick
 from ._projection import project_feasible
 from ._units import MeanShift, gamma_noise, mean_shift, problem_scales, restore_mean_units
 from .first import classify_vertex, first_turning_point, reject_degenerate_vertex, vertex_partition
@@ -453,6 +454,31 @@ class CLA(InequalityConstrained):
     def _gamma_noise(self, segment: Segment) -> NDArray[np.float64]:
         """The round-off level of each multiplier intercept (see :func:`cvxcla._units.gamma_noise`)."""
         return gamma_noise(segment, self.a, self.g_matrix, self.covariance_operator, self.q_vector)
+
+    def state_key(self, state: TurningPoint) -> bytes:
+        """The walk's state at ``state``: its free assets and its active rows.
+
+        The path tracer stops with :class:`cvxcla.errors.CycleError` when a key repeats at
+        one ``lambda``. Which bound a blocked asset holds is not part of the key: it cannot
+        change at a fixed ``lambda`` without the asset first becoming free.
+        """
+        return np.packbits(np.concatenate([state.free, state.active_ineq])).tobytes()
+
+    def break_tie(
+        self,
+        state: TurningPoint,  # noqa: ARG002
+        segment: Segment,
+        tied: NDArray[np.intp],
+        values: NDArray[np.float64],
+    ) -> int:
+        """Pick among events tied at one ``lambda`` by the lexicographic rule (see :mod:`cvxcla._lexico`).
+
+        ``state`` is part of the tracer's hook signature; the segment carries all that is
+        needed. Returns the index into ``tied`` of the event to fire.
+        """
+        cov = self.covariance_operator
+        dense = needs_dense(cov, segment.free_in, self._free_blocks_well_conditioned)
+        return lex_pick(values, lambda index: event_gradients(cov, self.a, self.g_matrix, segment, tied[index], dense))
 
     def ends_trace(self, sec: int, direction: int) -> bool:
         """Whether the event ``(sec, direction)`` ends the trace: asset ``stop`` leaving its bound."""

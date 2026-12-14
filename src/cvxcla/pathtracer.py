@@ -23,13 +23,14 @@ by the same ``trace`` here.
 
 from __future__ import annotations
 
-from functools import cached_property
+from collections.abc import Callable, Hashable
+from functools import cached_property, partial
 from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 from numpy.typing import NDArray
 
-from .errors import NumericalError
+from .errors import CycleError, NumericalError
 
 # An event parameter within this many ulps of zero, relative to the first event, is lambda = 0.
 _ROUNDOFF_FLOOR = 100 * float(np.finfo(np.float64).eps)
@@ -154,6 +155,7 @@ def select_next_event(
     scale: float = 1.0,
     floor: float = 0.0,
     prefer: int | None = None,
+    break_tie: Callable[[NDArray[np.intp], NDArray[np.float64]], int] | None = None,
 ) -> tuple[int, int, float] | None:
     """Pick the next breakpoint from the event matrix, or ``None`` to stop.
 
@@ -190,6 +192,10 @@ def select_next_event(
         prefer: Optional coordinate whose event wins a tie: if any of its events
             is among those tied for the largest valid ratio, it is chosen over the
             Bland lowest-index pick.
+        break_tie: Optional rule for a tie that ``prefer`` does not settle. It gets the
+            ``(k, 2)`` array of tied ``(coordinate, event type)`` pairs and their ``lambda``
+            values, and returns the index of the one to fire. ``None`` keeps the Bland
+            lowest-index pick.
 
     Returns:
         ``(sec, direction, lam_next)`` for the chosen event, or ``None`` if no
@@ -210,7 +216,11 @@ def select_next_event(
     # those are lambda = 0 (the endpoint), never the event to fire.
     tied = np.argwhere((l_mat >= lam_max - tie_window(lam_max, tol, scale)) & (l_mat > floor))  # pragma: no mutate
     preferred = tied[tied[:, 0] == prefer]
-    sec, direction = preferred[0] if len(preferred) else tied[0]
+    if len(preferred):
+        sec, direction = preferred[0]
+    else:
+        pick = 0 if len(tied) == 1 or break_tie is None else break_tie(tied, l_mat[tied[:, 0], tied[:, 1]])
+        sec, direction = tied[pick]
     # lambda is non-increasing along the path: clamp away any roundoff overshoot.
     return int(sec), int(direction), float(min(lam, l_mat[sec, direction]))
 
@@ -255,6 +265,11 @@ def trace(problem: ParametricProblem) -> None:
     if prefer is None:
         prefer = getattr(problem, "stop", None)
     ends_trace = getattr(problem, "ends_trace", None)
+    break_tie = getattr(problem, "break_tie", None)
+    # A problem that can name its states gets every repeat at one lambda caught at once,
+    # not after the iteration cap: the states visited within one tie window are kept.
+    state_key: Callable[[Any], Hashable] | None = getattr(problem, "state_key", None)
+    visits = _Visits(state_key, problem.tol, scale, lam, state)
     iterations = 0  # pragma: no mutate
 
     while True:  # pragma: no mutate
@@ -264,7 +279,10 @@ def trace(problem: ParametricProblem) -> None:
             raise NumericalError(msg)  # pragma: no mutate
 
         segment = problem.segment(state)
-        event = select_next_event(problem.event_matrix(state, segment), lam, problem.tol, scale, floor, prefer)
+        tie_rule = None if break_tie is None else partial(break_tie, state, segment)
+        event = select_next_event(
+            problem.event_matrix(state, segment), lam, problem.tol, scale, floor, prefer, tie_rule
+        )
         if event is None:
             problem.finish(state, segment)
             return
@@ -275,3 +293,37 @@ def trace(problem: ParametricProblem) -> None:
         state = problem.step(state, segment, sec, direction, lam)
         if ends_trace is not None and ends_trace(sec, direction):
             return
+        visits.record(lam, state)
+
+
+class _Visits:
+    """The states the walk has visited at the current ``lambda``, to catch a cycle.
+
+    The path is traced with non-increasing ``lambda``, so a cycle can only happen at a
+    fixed ``lambda``, through zero-length steps. The keys of the states visited within one
+    tie window are kept; a key seen twice there is a cycle. A step that moves ``lambda``
+    below the window starts a new one. Inert when the problem names no states.
+    """
+
+    def __init__(self, key: Callable[[Any], Hashable] | None, tol: float, scale: float, lam: float, state: Any) -> None:
+        """Start the record at the first vertex."""
+        self.key = key
+        self.tol = tol
+        self.scale = scale
+        self.anchor = lam
+        self.seen: set[Hashable] = set() if key is None else {key(state)}
+
+    def record(self, lam: float, state: Any) -> None:
+        """Record ``state``, reached at ``lam``; raise :class:`CycleError` on a repeat."""
+        if self.key is None:
+            return
+        # ``not >=`` rather than ``<``: from an anchor at infinity the window is infinite
+        # too, and the comparison with ``inf - inf`` (nan) must start a new window.
+        if lam != self.anchor and not lam >= self.anchor - tie_window(self.anchor, self.tol, self.scale):
+            self.seen.clear()
+            self.anchor = lam
+        key = self.key(state)
+        if key in self.seen:
+            msg = f"the event walk returned to a state it had already visited at lambda={lam:.6g}"
+            raise CycleError(msg)
+        self.seen.add(key)
