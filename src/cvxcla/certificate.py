@@ -187,9 +187,15 @@ def _vertex_multipliers(
     return base + basis @ z
 
 
-def _point(
-    w: NDArray[np.float64],
-    lam: float,
+# Points are certified in blocks: one operator product per block, and each ``n x points``
+# array of a block (and its stacked multiplier SVD) holds about this many entries, ~2 MB.
+# Larger blocks are no faster and cost memory: at n = 2000, 4M entries peak at ~350 MiB.
+_BLOCK_ENTRIES = 250_000  # pragma: no mutate
+
+
+def _block(
+    weights: NDArray[np.float64],
+    lams: NDArray[np.float64],
     matvec: _MatVec,
     mean: NDArray[np.float64],
     q: NDArray[np.float64],
@@ -200,58 +206,120 @@ def _point(
     g: NDArray[np.float64],
     h: NDArray[np.float64],
     tol: float,
-) -> PointResiduals:
-    """KKT residuals of ``min 1/2 w'Sw - (q + lam mu)'w`` s.t. ``Aw = b, Gw <= h, l <= w <= u`` at ``w``."""
-    at_lower = np.abs(w - lower) <= tol
-    at_upper = (np.abs(w - upper) <= tol) & ~at_lower
+) -> list[PointResiduals]:
+    """KKT residuals of ``min 1/2 w'Sw - (q + lam mu)'w`` s.t. ``Aw = b, Gw <= h, l <= w <= u``.
+
+    Each column of ``weights`` is one point, at the matching entry of ``lams``. Every point
+    is tested on its own active set; the work is shared only in its shape. One operator
+    product covers the block, and each point's rows ``[A; G_active]`` restricted to its free
+    coordinates are padded to one shape (inactive rows and fixed coordinates zeroed), which
+    adds only zero singular values. One stacked SVD then gives every point's rank, at the
+    cutoff of :func:`numpy.linalg.lstsq` and :func:`numpy.linalg.matrix_rank`
+    (``s_max * eps * max(free, active rows)``), and its minimum-norm multipliers.
+    """
+    at_lower = np.abs(weights - lower[:, None]) <= tol
+    at_upper = (np.abs(weights - upper[:, None]) <= tol) & ~at_lower
     free = ~(at_lower | at_upper)
-    slack = g @ w - h
+    slack = g @ weights - h[:, None]
     active = np.abs(slack) <= tol
-
-    sw = matvec(w)
-    grad = sw - q - lam * mean
-    scale = max(
-        1.0,
-        float(np.max(np.abs(sw), initial=0.0)),
-        float(np.max(np.abs(q), initial=0.0)),
-        lam * float(np.max(np.abs(mean), initial=0.0)),
-    )
-    rows = np.vstack([a, g[active]])
     m = a.shape[0]
-    # With no free coordinate the rank is 0: older NumPy cannot take the rank of a (k, 0) matrix.
-    vertex = bool(rows.shape[0] > 0 and (not free.any() or np.linalg.matrix_rank(rows[:, free]) < rows.shape[0]))
-    if vertex:
-        mult = _vertex_multipliers(grad, rows, m, free, at_lower, at_upper, scale)
-    else:
-        mult = _lstsq(rows[:, free].T, -grad[free]) if rows.shape[0] else np.zeros(0)
-    full = grad + rows.T @ mult  # gradient of the Lagrangian without the bound terms
-    nu_lower = full[at_lower]  # multiplier of l <= w: must be >= 0
-    nu_upper = -full[at_upper]  # multiplier of w <= u: must be >= 0
-    eta = mult[m:]  # multipliers of the active inequality rows: >= 0
 
-    primal = max(
-        float(np.max(np.maximum(lower - w, 0.0), initial=0.0)),
-        float(np.max(np.maximum(w - upper, 0.0), initial=0.0)),
-        float(np.max(np.abs(a @ w - b), initial=0.0)),
-        float(np.max(np.maximum(slack, 0.0), initial=0.0)),
+    sw = np.asarray(matvec(weights), dtype=np.float64).reshape(weights.shape)
+    grad = sw - q[:, None] - lams[None, :] * mean[:, None]
+    scale = np.maximum.reduce(
+        [
+            np.ones_like(lams),
+            np.max(np.abs(sw), axis=0, initial=0.0),
+            np.full_like(lams, float(np.max(np.abs(q), initial=0.0))),
+            lams * float(np.max(np.abs(mean), initial=0.0)),
+        ]
     )
-    dual = max(
-        float(np.max(np.maximum(-nu_lower, 0.0), initial=0.0)),
-        float(np.max(np.maximum(-nu_upper, 0.0), initial=0.0)),
-        float(np.max(np.maximum(-eta, 0.0), initial=0.0)),
+
+    # rows[p] = [A; G] with the inactive inequality rows of point p zeroed
+    on = np.vstack([np.ones((m, lams.size), dtype=bool), active])  # (k, P)
+    rows = np.vstack([a, g])
+    k = rows.shape[0]
+    count = on.sum(axis=0)
+    mult = np.zeros((k, lams.size))
+    vertex = count > 0
+    if k:
+        # (P, n, k): rows[p][:, free].T, padded with zeros
+        stacked = (rows.T[None, :, :] * free.T[:, :, None]) * on.T[:, None, :]
+        u, sv, vt = np.linalg.svd(stacked, full_matrices=False)
+        cutoff = sv[:, :1] * np.finfo(np.float64).eps * np.maximum(free.sum(axis=0), count)[:, None]
+        kept = sv > cutoff
+        vertex = kept.sum(axis=1) < count
+        inv = np.where(kept, 1.0 / np.where(kept, sv, 1.0), 0.0)
+        projected = np.einsum("pnj,np->pj", u, -(grad * free))  # U^T rhs, per point
+        mult = np.einsum("pji,pj->ip", vt, inv * projected)  # V S^+ U^T rhs: the minimum-norm solution
+    for j in np.flatnonzero(vertex):
+        index = np.flatnonzero(on[:, j])
+        mult[:, j] = 0.0
+        mult[index, j] = _vertex_multipliers(
+            grad[:, j], rows[index], m, free[:, j], at_lower[:, j], at_upper[:, j], scale[j]
+        )
+
+    full = grad + rows.T @ mult  # gradient of the Lagrangian without the bound terms
+    nu_lower = np.where(at_lower, full, 0.0)  # multiplier of l <= w: must be >= 0
+    nu_upper = np.where(at_upper, -full, 0.0)  # multiplier of w <= u: must be >= 0
+    eta = np.where(active, mult[m:], 0.0)  # multipliers of the active inequality rows: >= 0
+
+    primal = np.maximum.reduce(
+        [
+            np.max(np.maximum(lower[:, None] - weights, 0.0), axis=0, initial=0.0),
+            np.max(np.maximum(weights - upper[:, None], 0.0), axis=0, initial=0.0),
+            np.max(np.abs(a @ weights - b[:, None]), axis=0, initial=0.0),
+            np.max(np.maximum(slack, 0.0), axis=0, initial=0.0),
+        ]
     )
-    complementarity = max(
-        float(np.max(np.abs(nu_lower * (w - lower)[at_lower]), initial=0.0)),
-        float(np.max(np.abs(nu_upper * (upper - w)[at_upper]), initial=0.0)),
-        float(np.max(np.abs(eta * slack[active]), initial=0.0)),
+    dual = np.maximum.reduce(
+        [
+            np.max(np.maximum(-nu_lower, 0.0), axis=0, initial=0.0),
+            np.max(np.maximum(-nu_upper, 0.0), axis=0, initial=0.0),
+            np.max(np.maximum(-eta, 0.0), axis=0, initial=0.0),
+        ]
     )
-    return PointResiduals(
-        primal=primal,
-        stationarity=float(np.max(np.abs(full[free]), initial=0.0)) / scale,
-        dual=dual / scale,
-        complementarity=complementarity / scale,
-        vertex=vertex,
+    # Slacks are masked to the active set before the product: an infinite bound has an
+    # infinite slack, and 0 * inf would turn an inactive coordinate's term into nan.
+    complementarity = np.maximum.reduce(
+        [
+            np.max(np.abs(nu_lower * np.where(at_lower, weights - lower[:, None], 0.0)), axis=0, initial=0.0),
+            np.max(np.abs(nu_upper * np.where(at_upper, upper[:, None] - weights, 0.0)), axis=0, initial=0.0),
+            np.max(np.abs(eta * np.where(active, slack, 0.0)), axis=0, initial=0.0),
+        ]
     )
+    stationarity = np.max(np.abs(np.where(free, full, 0.0)), axis=0, initial=0.0)
+    return [
+        PointResiduals(
+            primal=float(primal[j]),
+            stationarity=float(stationarity[j] / scale[j]),
+            dual=float(dual[j] / scale[j]),
+            complementarity=float(complementarity[j] / scale[j]),
+            vertex=bool(vertex[j]),
+        )
+        for j in range(lams.size)
+    ]
+
+
+def _fold(
+    points: list[tuple[float, NDArray[np.float64]]],
+    certify_block: Callable[[NDArray[np.float64], NDArray[np.float64]], list[PointResiduals]],
+    width: int,
+) -> KKTResiduals:
+    """Certify ``points`` in blocks of ``width`` columns and fold their residuals together."""
+    residuals = KKTResiduals()
+    for start in range(0, len(points), width):
+        chunk = points[start : start + width]
+        lams = np.array([lam for lam, _ in chunk])
+        weights = np.column_stack([w for _, w in chunk])
+        for point in certify_block(weights, lams):
+            residuals = residuals.including(point)
+    return residuals
+
+
+def _width(n: int, rows: int) -> int:
+    """Points per block, so that the stacked ``(points, n, rows)`` SVD input stays bounded."""
+    return max(1, _BLOCK_ENTRIES // max(1, n * rows))
 
 
 def trace_points(cla: CLA) -> list[tuple[float, NDArray[np.float64]]]:
@@ -367,14 +435,14 @@ def _residuals(
     n = cla.dimension
     matvec = _as_matvec(cla.covariance_operator if covariance is None else covariance, n)
     q, a, b, g, h = _constraints(cla)
-    residuals = KKTResiduals()
     points = _trace_points(cla, fractions)
     if cla.leverage is None:
-        for lam, w in points:
-            residuals = residuals.including(
-                _point(w, lam, matvec, cla.mean, q, cla.lower_bounds, cla.upper_bounds, a, b, g, h, tol)
-            )
-        return residuals
+        lower, upper = cla.lower_bounds, cla.upper_bounds
+        return _fold(
+            points,
+            lambda w, lams: _block(w, lams, matvec, cla.mean, q, lower, upper, a, b, g, h, tol),
+            _width(n, a.shape[0] + g.shape[0]),
+        )
     return _certify_leveraged(cla, points, matvec, q, a, b, g, h, tol)
 
 
@@ -428,11 +496,10 @@ def _certify_leveraged(
     def lifted(x: NDArray[np.float64]) -> NDArray[np.float64]:
         return lift.T @ matvec(lift @ x)
 
-    residuals = KKTResiduals()
-    for lam, w in points:
-        x = np.maximum(leg_sign * w[leg_asset], 0.0)
-        point = _point(
-            x, lam, lifted, lift.T @ cla.mean, lift.T @ q, leg_lower, leg_upper, a @ lift, b, g_lift, h_lift, tol
-        )
-        residuals = residuals.including(point)
-    return residuals
+    mean, q_lift, a_lift = lift.T @ cla.mean, lift.T @ q, a @ lift
+
+    def block(w: NDArray[np.float64], lams: NDArray[np.float64]) -> list[PointResiduals]:
+        x = np.maximum(leg_sign[:, None] * w[leg_asset], 0.0)
+        return _block(x, lams, lifted, mean, q_lift, leg_lower, leg_upper, a_lift, b, g_lift, h_lift, tol)
+
+    return _fold(points, block, _width(lift.shape[1], a.shape[0] + g_lift.shape[0]))
