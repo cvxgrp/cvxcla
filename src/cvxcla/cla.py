@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 
 from ._builders import ProblemBuilder
 from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_conditioned
-from ._events import mask_echo, roundoff_events_at_zero, segment_events
+from ._events import fire_overdue, mask_echo, roundoff_events_at_zero, segment_events
 from ._face import FaceShift, tied_start
 from ._inputs import check_finite_inputs, check_options, check_shapes, independent_equalities, own_inputs
 from ._kkt import Segment, critical_segment
@@ -460,25 +460,26 @@ class CLA(InequalityConstrained):
 
         The step that produced ``state`` is the difference between it and the turning
         point before it; that step's echo at ``state.lamb`` is dropped (see
-        :func:`cvxcla._events.mask_echo`).
+        :func:`cvxcla._events.mask_echo`). An event a hair above ``state.lamb`` is late
+        by round-off and fires at ``state.lamb`` (see :func:`cvxcla._events.fire_overdue`).
         """
         lam_scale, mu_scale = self._scales
         events = segment_events(
             segment, self.lower_bounds, self.upper_bounds, self.g_matrix, self.h_vector, lam_scale, mu_scale
         )
         events = roundoff_events_at_zero(events, segment.gamma, self._gamma_noise(segment))
-        if len(self.turning_points) < 2:  # the first vertex: no step has been taken yet
-            return events
-        before = self.turning_points[-2]
-        return mask_echo(
-            events,
-            before.free,
-            state.free,
-            before.active_ineq,
-            state.active_ineq,
-            state.lamb,
-            tie_window(state.lamb, self.tol, lam_scale),
-        )
+        if len(self.turning_points) >= 2:  # after the first vertex a step has been taken
+            before = self.turning_points[-2]
+            events = mask_echo(
+                events,
+                before.free,
+                state.free,
+                before.active_ineq,
+                state.active_ineq,
+                state.lamb,
+                tie_window(state.lamb, self.tol, lam_scale),
+            )
+        return fire_overdue(events, state.lamb)
 
     def _gamma_noise(self, segment: Segment) -> NDArray[np.float64]:
         """The round-off level of each multiplier intercept (see :func:`cvxcla._units.gamma_noise`)."""
