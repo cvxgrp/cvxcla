@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from scipy.optimize import minimize
 
-from cvxcla import CLA, DenseCovariance, FactorCovariance
+from cvxcla import CLA, DegenerateProblemError, DenseCovariance, FactorCovariance
 from cvxcla._leverage import LeverageLift, SignedLift, mask_leg_events
 from cvxcla.first import first_vertex_lp
 from cvxcla.types import TurningPoint
@@ -421,7 +421,7 @@ class TestSignedLift:
         op, _ = lifted
         both = np.array([1, 2])
         assert op.rcond_free(both) == 0.0
-        with pytest.raises(np.linalg.LinAlgError, match="both legs"):
+        with pytest.raises(DegenerateProblemError, match="both legs"):
             op.solve_free(both, np.ones(2))
 
 
@@ -436,3 +436,25 @@ def test_mask_leg_events():
     assert masked[2].tolist() == box[2].tolist()  # no partner
     assert masked[0, :2].tolist() == box[0, :2].tolist()
     assert box[0, 2] == 2.0  # the input is not mutated
+
+
+def test_both_legs_freed_by_a_tie_is_a_degenerate_problem():
+    """A tie the leg mask misses frees both legs of an asset: a DegenerateProblemError, not numpy's LinAlgError.
+
+    Duplicate blocks of assets with rounded returns under a leverage cap (issue #1051).
+    """
+    rng = np.random.default_rng(57)
+    reps, block = int(rng.integers(3, 8)), int(rng.integers(2, 4))
+    n = reps * block
+    u = np.repeat(rng.standard_normal((reps, 3)), block, axis=0)
+    mean = np.repeat(np.round(rng.standard_normal(reps), 1), block)
+    with pytest.raises(DegenerateProblemError, match="both legs"):
+        CLA(
+            mean=mean,
+            covariance=u @ u.T + 0.5 * np.eye(n),
+            lower_bounds=-np.full(n, 0.3),
+            upper_bounds=np.full(n, 0.4),
+            a=np.ones((1, n)),
+            b=np.ones(1),
+            leverage=rng.uniform(1.1, 2.0),
+        )

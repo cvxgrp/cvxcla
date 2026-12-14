@@ -36,6 +36,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._lp import linprog
+from .errors import DegenerateProblemError
 from .operators import QuadraticForm
 from .types import TurningPoint
 
@@ -104,14 +105,20 @@ class SignedLift(QuadraticForm):
         """Solve on the free block, a signed principal block of ``base``.
 
         Raises:
-            numpy.linalg.LinAlgError: If an asset has both legs in ``free``, which
-                makes the block singular.
+            DegenerateProblemError: If an asset has both legs in ``free``, which makes
+                the block singular. The leg mask (:func:`mask_leg_events`) keeps the walk
+                out of such a state; a tie among near-identical assets can still lead it
+                there, and that is a degenerate problem, not a bug in the caller.
         """
         free = np.asarray(free, dtype=np.intp)
         assets = self.asset[free]
         if np.unique(assets).size != assets.size:
-            msg = "both legs of an asset are free, so the lifted free block is singular"
-            raise np.linalg.LinAlgError(msg)
+            msg = (
+                "both legs of an asset are free, so the lifted free block is singular; "
+                "this happens on ties among near-identical assets under a leverage cap, and "
+                "a tiny perturbation of the returns usually avoids it"
+            )
+            raise DegenerateProblemError(msg)
         sign = self.sign[free]
         return _scale_rows(sign, np.asarray(self.base.solve_free(assets, _scale_rows(sign, rhs))))
 
