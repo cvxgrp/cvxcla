@@ -137,6 +137,16 @@ class InequalityConstrained:
         return self.dimension + int(self.g_matrix.shape[0])
 
 
+def tie_window(lam: float, tol: float, scale: float = 1.0) -> float:
+    """Half-width of the window within which two events at ``lam`` are the same breakpoint.
+
+    A roundoff-scale rate (``tol`` is only an upper bound on it) relative to ``|lam|``, or to
+    ``scale`` near ``lambda = 0`` so the window does not shrink to nothing there (see
+    :func:`select_next_event`).
+    """
+    return min(tol, 1e-10) * max(scale, abs(lam))  # pragma: no mutate
+
+
 def select_next_event(
     l_mat: NDArray[np.float64],
     lam: float,
@@ -186,8 +196,7 @@ def select_next_event(
         valid event remains above ``lambda = 0``.
     """
     l_mat = l_mat.copy()  # do not mutate the caller's matrix
-    rate = min(tol, 1e-10)  # roundoff-scale relative window; tol is only an upper bound
-    l_mat[l_mat > lam + rate * max(scale, abs(lam))] = -np.inf  # pragma: no mutate
+    l_mat[l_mat > lam + tie_window(lam, tol, scale)] = -np.inf  # pragma: no mutate
 
     lam_max = np.max(l_mat)
     # An event at lambda = 0 coincides with the endpoint ``finish`` records, so it
@@ -199,7 +208,7 @@ def select_next_event(
 
     # The tie window near zero is absolute, so it can reach entries at or below the floor;
     # those are lambda = 0 (the endpoint), never the event to fire.
-    tied = np.argwhere((l_mat >= lam_max - rate * max(scale, abs(lam_max))) & (l_mat > floor))  # pragma: no mutate
+    tied = np.argwhere((l_mat >= lam_max - tie_window(lam_max, tol, scale)) & (l_mat > floor))  # pragma: no mutate
     preferred = tied[tied[:, 0] == prefer]
     sec, direction = preferred[0] if len(preferred) else tied[0]
     # lambda is non-increasing along the path: clamp away any roundoff overshoot.

@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 
 from ._builders import ProblemBuilder
 from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_conditioned
-from ._events import roundoff_events_at_zero, segment_events
+from ._events import mask_echo, roundoff_events_at_zero, segment_events
 from ._face import FaceShift, tied_start
 from ._inputs import check_finite_inputs, check_options, check_shapes, independent_equalities, own_inputs
 from ._kkt import Segment, critical_segment
@@ -27,7 +27,7 @@ from ._projection import project_feasible
 from ._units import MeanShift, gamma_noise, mean_shift, problem_scales, restore_mean_units
 from .first import classify_vertex, first_turning_point, reject_degenerate_vertex, vertex_partition
 from .operators import DenseCovariance, QuadraticForm
-from .pathtracer import InequalityConstrained, trace
+from .pathtracer import InequalityConstrained, tie_window, trace
 from .types import Frontier, TurningPoint
 
 
@@ -420,19 +420,35 @@ class CLA(InequalityConstrained):
         """
         return self._scales[0]
 
-    def event_matrix(self, state: TurningPoint, segment: Segment) -> NDArray[np.float64]:  # noqa: ARG002
+    def event_matrix(self, state: TurningPoint, segment: Segment) -> NDArray[np.float64]:
         """Return the ``(n + p, 4)`` event matrix for ``segment`` (see :func:`cvxcla._events.segment_events`).
 
         The first ``n`` rows are box events and the trailing ``p`` rows are
         inequality-row events; ``step`` decodes a row index ``>= n`` as a row
         event. ``state`` is part of the uniform ``ParametricProblem`` signature;
         the CLA does not need it because ``segment`` already bundles the masks.
+
+        The step that produced ``state`` is the difference between it and the turning
+        point before it; that step's echo at ``state.lamb`` is dropped (see
+        :func:`cvxcla._events.mask_echo`).
         """
         lam_scale, mu_scale = self._scales
         events = segment_events(
             segment, self.lower_bounds, self.upper_bounds, self.g_matrix, self.h_vector, lam_scale, mu_scale
         )
-        return roundoff_events_at_zero(events, segment.gamma, self._gamma_noise(segment))
+        events = roundoff_events_at_zero(events, segment.gamma, self._gamma_noise(segment))
+        if len(self.turning_points) < 2:  # the first vertex: no step has been taken yet
+            return events
+        before = self.turning_points[-2]
+        return mask_echo(
+            events,
+            before.free,
+            state.free,
+            before.active_ineq,
+            state.active_ineq,
+            state.lamb,
+            tie_window(state.lamb, self.tol, lam_scale),
+        )
 
     def _gamma_noise(self, segment: Segment) -> NDArray[np.float64]:
         """The round-off level of each multiplier intercept (see :func:`cvxcla._units.gamma_noise`)."""
