@@ -20,6 +20,7 @@ from .errors import (
     FeasibilityError,
     InfeasibleProblemError,
     NumericalError,
+    OptimalityError,
     ProjectionError,
 )
 from .lasso import Lasso
@@ -48,6 +49,7 @@ __all__ = [
     "Lasso",
     "LassoBuilder",
     "NumericalError",
+    "OptimalityError",
     "ParametricProblem",
     "ProblemBuilder",
     "ProjectionError",

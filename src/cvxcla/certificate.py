@@ -45,6 +45,14 @@ PASS_THRESHOLD = 1e-8  # pragma: no mutate
 """The default largest residual below which :meth:`KKTResiduals.holds` passes."""
 
 _FRACTIONS = (0.25, 0.5, 0.75)  # interior points tested on every segment
+_MIDPOINT = (0.5,)  # the one interior point :func:`check_optimal` tests
+
+OPTIMALITY_THRESHOLD = 1e-6  # pragma: no mutate
+"""The largest residual :func:`check_optimal` accepts.
+
+Looser than :data:`PASS_THRESHOLD`: on an ill-conditioned covariance (eigenvalues near
+``1e-9``) round-off alone leaves residuals up to a few ``1e-7`` on correct frontiers, while
+a trace that has left the frontier shows ``1e-4`` and more."""
 _ABOVE = (2.0, 4.0)  # multiples of the first finite lambda tested above it
 
 _MatVec = Callable[[NDArray[np.float64]], NDArray[np.float64]]
@@ -259,6 +267,11 @@ def trace_points(cla: CLA) -> list[tuple[float, NDArray[np.float64]]]:
     Returns:
         The points, in order of decreasing ``lambda``.
     """
+    return _trace_points(cla, _FRACTIONS)
+
+
+def _trace_points(cla: CLA, fractions: tuple[float, ...]) -> list[tuple[float, NDArray[np.float64]]]:
+    """The points of :func:`trace_points`, with ``fractions`` of every segment as its interior points."""
     points: list[tuple[float, NDArray[np.float64]]] = []
     tps = cla.turning_points
     finite = [tp.lamb for tp in tps if np.isfinite(tp.lamb)]
@@ -268,7 +281,7 @@ def trace_points(cla: CLA) -> list[tuple[float, NDArray[np.float64]]]:
             continue
         if hi.lamb - lo.lamb <= 1e-12 * max(1.0, abs(hi.lamb)):  # pragma: no mutate
             continue
-        points += [(lo.lamb + f * (hi.lamb - lo.lamb), lo.weights + f * (hi.weights - lo.weights)) for f in _FRACTIONS]
+        points += [(lo.lamb + f * (hi.lamb - lo.lamb), lo.weights + f * (hi.weights - lo.weights)) for f in fractions]
     return points
 
 
@@ -327,17 +340,42 @@ def certify(
         >>> certify(cla).holds()
         True
     """
+    return _residuals(cla, covariance, tol, _FRACTIONS)
+
+
+def check_optimal(cla: CLA) -> KKTResiduals:
+    """The safety net every trace runs: the certificate on one interior point per segment.
+
+    Along a segment the weights and ``lambda`` are affine, and so are the KKT residuals,
+    so a segment off the frontier shows it at its midpoint; testing that one point costs a
+    third of :func:`certify`. The trace raises when the result does not hold at
+    :data:`OPTIMALITY_THRESHOLD`.
+
+    Args:
+        cla: A solved problem.
+
+    Returns:
+        The residuals of the midpoints and of the maximum-return vertex.
+    """
+    return _residuals(cla, None, ACTIVE_TOL, _MIDPOINT)
+
+
+def _residuals(
+    cla: CLA, covariance: NDArray[np.float64] | QuadraticForm | None, tol: float, fractions: tuple[float, ...]
+) -> KKTResiduals:
+    """The certificate of :func:`certify`, testing ``fractions`` of every segment."""
     n = cla.dimension
     matvec = _as_matvec(cla.covariance_operator if covariance is None else covariance, n)
     q, a, b, g, h = _constraints(cla)
     residuals = KKTResiduals()
+    points = _trace_points(cla, fractions)
     if cla.leverage is None:
-        for lam, w in trace_points(cla):
+        for lam, w in points:
             residuals = residuals.including(
                 _point(w, lam, matvec, cla.mean, q, cla.lower_bounds, cla.upper_bounds, a, b, g, h, tol)
             )
         return residuals
-    return _certify_leveraged(cla, matvec, q, a, b, g, h, tol)
+    return _certify_leveraged(cla, points, matvec, q, a, b, g, h, tol)
 
 
 def _constraints(
@@ -373,6 +411,7 @@ def _legs(
 
 def _certify_leveraged(
     cla: CLA,
+    points: list[tuple[float, NDArray[np.float64]]],
     matvec: _MatVec,
     q: NDArray[np.float64],
     a: NDArray[np.float64],
@@ -390,7 +429,7 @@ def _certify_leveraged(
         return lift.T @ matvec(lift @ x)
 
     residuals = KKTResiduals()
-    for lam, w in trace_points(cla):
+    for lam, w in points:
         x = np.maximum(leg_sign * w[leg_asset], 0.0)
         point = _point(
             x, lam, lifted, lift.T @ cla.mean, lift.T @ q, leg_lower, leg_upper, a @ lift, b, g_lift, h_lift, tol

@@ -11,7 +11,8 @@ A trace can stop for three different reasons, and the remedy differs for each:
   small ridge, a factor model, or a perturbation of the constraints usually helps.
 * :class:`NumericalError` -- the trace broke down numerically: the iteration cap
   was hit, the feasibility projection did not converge (:class:`ProjectionError`),
-  or a turning point failed its constraint validation (:class:`FeasibilityError`).
+  a turning point failed its constraint validation (:class:`FeasibilityError`), or
+  the finished frontier failed its KKT check (:class:`OptimalityError`).
 
 Every class derives from :class:`CLAError`, and also from the builtin exception the
 package raised before these classes existed (``ValueError`` for the first two,
@@ -29,6 +30,7 @@ __all__ = [
     "FeasibilityError",
     "InfeasibleProblemError",
     "NumericalError",
+    "OptimalityError",
     "ProjectionError",
 ]
 
@@ -64,4 +66,15 @@ class ProjectionError(NumericalError):
     ``{w : C w = d}`` did not reach a feasible point. This signals a numerical
     failure, not an infeasible problem; the remedy is usually a better-conditioned
     covariance (a small ridge, or a factor model).
+    """
+
+
+class OptimalityError(NumericalError):
+    """The traced frontier is not optimal: it failed the KKT check every trace ends with.
+
+    Each trace is checked at the midpoint of every segment (see
+    :func:`cvxcla.certificate.check_optimal`). A frontier that fails was led off its path by
+    round-off, typically on a near-singular covariance or near-duplicate assets, and is
+    refused rather than returned. The remedy is the one for any degenerate problem: a small
+    ridge on the covariance, or a tiny perturbation of the returns or of the constraints.
     """

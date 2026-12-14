@@ -69,7 +69,7 @@ from numpy.typing import NDArray
 
 from ._lasso_cla import BreakpointData
 from ._lp import linprog
-from .cla import CLA
+from .cla import _InternalCLA
 from .errors import CLAError, DegenerateProblemError, InfeasibleProblemError
 from .operators import QuadraticForm
 
@@ -113,7 +113,7 @@ def _trace(
     """Run the penalty-form CLA and return its knots, from the first one down to ``lam = 0``."""
     k = legs.shape[1]
     try:
-        cla = CLA(
+        cla = _InternalCLA(
             mean=-np.ones(k),
             covariance=sigma,
             lower_bounds=np.zeros(k),
