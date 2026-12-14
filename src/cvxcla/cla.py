@@ -28,7 +28,7 @@ from ._units import MeanShift, gamma_noise, mean_shift, problem_scales, restore_
 from .errors import OptimalityError
 from .first import classify_vertex, first_turning_point, reject_degenerate_vertex, vertex_partition
 from .operators import DenseCovariance, QuadraticForm
-from .pathtracer import InequalityConstrained, tie_window, trace
+from .pathtracer import ROUNDOFF_FLOOR, InequalityConstrained, tie_window, trace
 from .types import Frontier, TurningPoint
 
 
@@ -396,16 +396,27 @@ class CLA(InequalityConstrained):
             logger=self.logger,
         )
         end = face.turning_points[-1]
-        free = (end.weights > self.lower_bounds + self.tol) & (end.weights < self.upper_bounds - self.tol)
+        weights, active_ineq = self._settle_face_end(end.weights, end.active_ineq)
+        free = (weights > self.lower_bounds + self.tol) & (weights < self.upper_bounds - self.tol)
         # Where the point sits on a vertex, complete the basis from the face trace's free set.
-        rows = np.vstack([self.a, self.g_matrix[end.active_ineq]])
+        rows = np.vstack([self.a, self.g_matrix[active_ineq]])
         freed, _ = vertex_partition(rows, free, end.free & ~free, np.zeros(rows.shape[0], dtype=bool), -mean)
         free = free | freed
-        reject_degenerate_vertex(self.a, self.g_matrix, free, end.active_ineq)
+        reject_degenerate_vertex(self.a, self.g_matrix, free, active_ineq)
         # The face trace's round-off can leave a blocked weight a hair off its bound.
-        rhs = np.concatenate([self.b, self.h_vector[end.active_ineq]])
-        weights = snap_to_bounds(end.weights, free, self.lower_bounds, self.upper_bounds, rows, rhs)
-        return TurningPoint(free=free, weights=weights, active_ineq=end.active_ineq)
+        rhs = np.concatenate([self.b, self.h_vector[active_ineq]])
+        weights = snap_to_bounds(weights, free, self.lower_bounds, self.upper_bounds, rows, rhs)
+        return TurningPoint(free=free, weights=weights, active_ineq=active_ineq)
+
+    def _settle_face_end(
+        self, weights: NDArray[np.float64], active_ineq: NDArray[np.bool_]
+    ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+        """The face trace's end point and active rows, as the trace starts from them.
+
+        The face trace minimises over the face as it is; the plain CLA takes its end as
+        it comes. The leveraged CLA overrides this to net overlapping legs.
+        """
+        return weights, active_ineq
 
     def segment(self, state: TurningPoint) -> Segment:
         """Solve the reduced KKT system for the critical-line segment at ``state``.
@@ -482,7 +493,17 @@ class CLA(InequalityConstrained):
                 state.lamb,
                 tie_window(state.lamb, self.tol, lam_scale),
             )
-        return fire_overdue(events, state.lamb)
+        return fire_overdue(events, state.lamb, resolution=self._lambda_resolution)
+
+    @property
+    def _lambda_resolution(self) -> float:
+        """The finest ``lambda`` the trace resolves: its round-off floor, ``100 eps`` of the first event.
+
+        The path tracer takes events below it to be at ``lambda = 0`` (see
+        :func:`cvxcla.pathtracer.trace`); ``0`` until the first finite turning point exists.
+        """
+        finite = [tp.lamb for tp in self.turning_points[1:2] if np.isfinite(tp.lamb)]
+        return ROUNDOFF_FLOOR * finite[0] if finite else 0.0
 
     def _gamma_noise(self, segment: Segment) -> NDArray[np.float64]:
         """The round-off level of each multiplier intercept (see :func:`cvxcla._units.gamma_noise`)."""
@@ -761,6 +782,23 @@ class _LeveragedCLA(_InternalCLA):
         legs = self.dimension
         events[:legs] = mask_leg_events(events[:legs], self._legs.partner, segment.at_lower)
         return events
+
+    def _settle_face_end(
+        self, weights: NDArray[np.float64], active_ineq: NDArray[np.bool_]
+    ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+        """Net overlapping legs out of the face trace's end, and drop the rows that release.
+
+        The face trace is a plain CLA on the lifted covariance, which is flat along
+        "raise both legs of one asset": its end can hold both legs of an asset above zero,
+        and both would then be free, which makes the lifted free block singular. Netting
+        keeps the asset weights, so the variance and the return (the face) are unchanged,
+        and only lowers the gross exposure: it is the same face minimiser without the
+        overlap. A row it moves off its bound, the gross cap in particular, is no longer
+        active.
+        """
+        netted = self._legs.net(weights)  # unchanged when no legs overlap
+        slack = np.abs(self.g_matrix @ netted - self.h_vector)
+        return netted, active_ineq & (slack <= self.tol)
 
     def _first_turning_point(self) -> TurningPoint:
         """Return the maximum-return vertex with overlapping legs netted out."""
