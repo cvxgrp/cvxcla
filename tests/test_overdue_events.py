@@ -94,12 +94,15 @@ def test_the_trace_completes_and_certifies(problem: dict[str, Any]) -> None:
     assert certify(CLA(**problem)).holds(OPTIMALITY_THRESHOLD)
 
 
-@pytest.mark.parametrize("problem", LOOPED)
-def test_discarding_the_late_event_loops(monkeypatch: pytest.MonkeyPatch, problem: dict[str, Any]) -> None:
-    """With the late event discarded, as before, the walk fires the same event forever."""
+def test_discarding_the_late_event_loops(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the late event discarded, as before, the walk fires the same event forever.
+
+    Only one of the two looping problems loops on every platform: whether the other one
+    does hinges on the BLAS's round-off.
+    """
     monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args: l_mat)
     with pytest.raises(NumericalError, match="too many iterations"):
-        CLA(**problem)
+        CLA(**_rank_deficient(30))
 
 
 @pytest.mark.parametrize("problem", FAILED)
