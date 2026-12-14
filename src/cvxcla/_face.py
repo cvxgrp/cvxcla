@@ -38,6 +38,42 @@ def tied_start(segment: Segment, lam_scale: float, mu_scale: float) -> bool:
     return bool(np.any(tied & wrong))
 
 
+def snap_to_bounds(
+    weights: NDArray[np.float64],
+    free: NDArray[np.bool_],
+    lower: NDArray[np.float64],
+    upper: NDArray[np.float64],
+    rows: NDArray[np.float64],
+    rhs: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Put the blocked weights exactly on their bounds and restore ``rows @ w = rhs`` on the free ones.
+
+    A turning point solved from a segment has its blocked weights set from the bounds; the end
+    of the face trace carries that trace's round-off instead, and a blocked weight can sit a
+    few ``1e-8`` off its bound. That is far inside the trace's tolerance but outside the
+    certificate's, which then reads the asset as free and the start as not optimal. Each
+    blocked weight goes to its nearer bound, and the smallest change to the free weights
+    (the minimum-norm solution) puts the rows back on their right-hand side.
+
+    Args:
+        weights: The point to clean.
+        free: The assets strictly inside their box; the others are blocked.
+        lower: Per-asset lower bounds.
+        upper: Per-asset upper bounds.
+        rows: The equality rows and the active inequality rows.
+        rhs: Their right-hand side.
+
+    Returns:
+        The cleaned point; ``weights`` itself is left unchanged.
+    """
+    at_lower = ~free & (np.abs(weights - lower) <= np.abs(upper - weights))
+    snapped = np.where(free, weights, np.where(at_lower, lower, upper))
+    if free.any():
+        correction = np.linalg.lstsq(rows[:, free], rhs - rows @ snapped, rcond=None)[0]
+        snapped[free] += correction
+    return snapped
+
+
 class FaceShift(QuadraticForm):
     """The form ``base + c u u^T``, which agrees with ``base`` on ``u^T w = const`` up to a constant.
 

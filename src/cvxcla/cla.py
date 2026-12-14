@@ -18,7 +18,7 @@ from numpy.typing import NDArray
 from ._builders import ProblemBuilder
 from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_conditioned
 from ._events import fire_overdue, mask_echo, roundoff_events_at_zero, segment_events
-from ._face import FaceShift, tied_start
+from ._face import FaceShift, snap_to_bounds, tied_start
 from ._inputs import check_finite_inputs, check_options, check_shapes, independent_equalities, own_inputs
 from ._kkt import Segment, critical_segment
 from ._labels import as_names
@@ -402,7 +402,10 @@ class CLA(InequalityConstrained):
         freed, _ = vertex_partition(rows, free, end.free & ~free, np.zeros(rows.shape[0], dtype=bool), -mean)
         free = free | freed
         reject_degenerate_vertex(self.a, self.g_matrix, free, end.active_ineq)
-        return TurningPoint(free=free, weights=end.weights, active_ineq=end.active_ineq)
+        # The face trace's round-off can leave a blocked weight a hair off its bound.
+        rhs = np.concatenate([self.b, self.h_vector[end.active_ineq]])
+        weights = snap_to_bounds(end.weights, free, self.lower_bounds, self.upper_bounds, rows, rhs)
+        return TurningPoint(free=free, weights=weights, active_ineq=end.active_ineq)
 
     def segment(self, state: TurningPoint) -> Segment:
         """Solve the reduced KKT system for the critical-line segment at ``state``.
