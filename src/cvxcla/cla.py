@@ -25,6 +25,7 @@ from ._labels import as_names
 from ._leverage import LeverageLift, SignedLift, mask_leg_events, tighten_at_minimum_gross
 from ._projection import project_feasible
 from ._units import MeanShift, gamma_noise, mean_shift, problem_scales, restore_mean_units
+from .errors import OptimalityError
 from .first import classify_vertex, first_turning_point, reject_degenerate_vertex, vertex_partition
 from .operators import DenseCovariance, QuadraticForm
 from .pathtracer import InequalityConstrained, tie_window, trace
@@ -212,6 +213,8 @@ class CLA(InequalityConstrained):
             DegenerateProblemError: If the problem is feasible but outside the
                 supported domain (see :mod:`cvxcla.errors`).
             NumericalError: If the trace breaks down numerically.
+            OptimalityError: If the finished frontier fails its KKT check (see
+                :meth:`_check_optimal`).
 
         """
         own_inputs(self)
@@ -229,6 +232,33 @@ class CLA(InequalityConstrained):
         else:
             self._trace_leveraged(self.leverage)
         self._restore_mean_units()
+        self._check_optimal()
+
+    def _check_optimal(self) -> None:
+        """Refuse a frontier that is not optimal (see :func:`cvxcla.certificate.check_optimal`).
+
+        Round-off can lead the walk off its path without any per-step check noticing: the
+        turning points stay feasible, but the segments between them are not optimal. The
+        KKT conditions at the midpoint of every segment catch that, at about a third of the
+        cost of :func:`cvxcla.certificate.certify`.
+
+        Raises:
+            OptimalityError: If a residual exceeds
+                :data:`cvxcla.certificate.OPTIMALITY_THRESHOLD`.
+        """
+        # Imported here: the certificate module imports this one.
+        from .certificate import OPTIMALITY_THRESHOLD, check_optimal
+
+        residuals = check_optimal(self)
+        if not residuals.holds(OPTIMALITY_THRESHOLD):
+            msg = (
+                f"The traced frontier is not optimal: its largest KKT residual is {residuals.worst:.2g} "
+                f"(primal {residuals.primal:.2g}, stationarity {residuals.stationarity:.2g}, dual "
+                f"{residuals.dual:.2g}). Round-off led the trace off its path, which happens on a "
+                "near-singular covariance or near-duplicate assets; a small ridge on the covariance "
+                "or a tiny perturbation of the returns usually helps."
+            )
+            raise OptimalityError(msg)
 
     @cached_property
     def _mean_shift(self) -> MeanShift:
@@ -352,7 +382,7 @@ class CLA(InequalityConstrained):
         if not self._free_blocks_well_conditioned:
             lam_scale, mu_scale = self._scales
             covariance = FaceShift(covariance, mean, lam_scale / mu_scale)
-        face = CLA(
+        face = _InternalCLA(
             mean=tilt,
             covariance=covariance,
             lower_bounds=self.lower_bounds,
@@ -647,8 +677,21 @@ class CLA(InequalityConstrained):
         )
 
 
+class _InternalCLA(CLA):
+    """A CLA traced as one step of another computation, exempt from the optimality check.
+
+    Its caller uses only part of the trace and verifies that part itself: the face
+    minimiser keeps the endpoint as a starting vertex, the outer trace that follows it is
+    checked; the bounded LASSO extrapolates from relaxed traces and certifies the result;
+    the leveraged lift is checked through the asset-level CLA it maps back to.
+    """
+
+    def _check_optimal(self) -> None:
+        """Skip the check: the caller verifies what it uses of this trace."""
+
+
 @dataclass(frozen=True)
-class _LeveragedCLA(CLA):
+class _LeveragedCLA(_InternalCLA):
     """The CLA over the long/short legs of a leverage-constrained problem.
 
     Built only by :meth:`CLA._trace_leveraged`; its covariance is a

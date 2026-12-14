@@ -15,3 +15,5 @@ argument.
 ::: cvxcla.FeasibilityError
 
 ::: cvxcla.ProjectionError
+
+::: cvxcla.OptimalityError
