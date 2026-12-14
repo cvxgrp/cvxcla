@@ -7,7 +7,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from cvxcla import CLA, FactorCovariance, KKTResiduals, certify
+from cvxcla import CLA, FactorCovariance, KKTResiduals, certificate, certify
 from cvxcla.certificate import PointResiduals, trace_points
 
 N = 12
@@ -149,3 +149,45 @@ class TestResiduals:
         """A covariance of the wrong size is refused by name."""
         with pytest.raises(ValueError, match=r"^covariance must be 12 x 12 to certify"):
             certify(CLA(**market), covariance)
+
+
+class TestBlocks:
+    """Points are certified in blocks; how they are blocked does not change the result."""
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            pytest.param({"upper_bounds": np.full(N, 0.2)}, id="vertices"),
+            pytest.param({"g": (np.arange(N) < 4).astype(float)[None, :], "h": np.array([0.3])}, id="inequality"),
+            pytest.param({"lower_bounds": np.full(N, -0.3), "leverage": 1.6}, id="leverage"),
+        ],
+    )
+    def test_one_point_per_block_matches_one_block(self, market, monkeypatch, extra):
+        """Each point is tested on its own active set: blocks only share the arithmetic."""
+        cla = CLA(**market | extra)
+        whole = certify(cla)
+        monkeypatch.setattr(certificate, "_BLOCK_ENTRIES", 1)
+        assert certificate._width(N, 2) == 1
+        single = certify(cla)
+        assert (single.points, single.vertices) == (whole.points, whole.vertices)
+        for field in ("primal", "stationarity", "dual", "complementarity"):
+            assert getattr(single, field) == pytest.approx(getattr(whole, field), rel=1e-9, abs=1e-15)
+
+    def test_a_vertex_inside_a_block_gets_its_own_multipliers(self, market):
+        """The block that holds the vertex points also holds ordinary ones, and all pass."""
+        res = certify(CLA(**market | {"upper_bounds": np.full(N, 0.2)}))
+        assert 0 < res.vertices < res.points
+        assert res.holds()
+
+    @pytest.mark.parametrize(
+        "bounds",
+        [
+            pytest.param({"upper_bounds": np.full(N, np.inf)}, id="no-upper-bounds"),
+            pytest.param({"lower_bounds": np.full(N, -np.inf), "upper_bounds": np.full(N, 0.3)}, id="no-lower-bounds"),
+        ],
+    )
+    def test_infinite_bounds_leave_the_residuals_finite(self, market, bounds):
+        """An infinite bound has an infinite slack; masked to the active set it never meets a zero multiplier."""
+        res = certify(CLA(**market | bounds))
+        assert np.isfinite([res.primal, res.stationarity, res.dual, res.complementarity]).all()
+        assert res.holds()
