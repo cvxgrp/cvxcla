@@ -240,7 +240,11 @@ def trace(problem: ParametricProblem) -> None:
     # has genuine turning points many decades below the first event (~1e-13 of it for a
     # spectrum spanning 1e12), and a coarser floor truncates the frontier there.
     floor = 0.0
-    prefer = getattr(problem, "stop", None)
+    # A coordinate whose events win ties: the problem's ``tie_priority`` if it names one
+    # (the leveraged CLA's gross-exposure cap row), else its ``stop`` coordinate.
+    prefer = getattr(problem, "tie_priority", None)
+    if prefer is None:
+        prefer = getattr(problem, "stop", None)
     ends_trace = getattr(problem, "ends_trace", None)
     iterations = 0  # pragma: no mutate
 

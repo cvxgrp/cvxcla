@@ -285,6 +285,7 @@ class CLA(InequalityConstrained):
             tol=self.tol,
             logger=self.logger,
             lift=lift,
+            cap_row=g.shape[0] - 1 if keep_cap else None,
         )
         p = self.g_matrix.shape[0]
         for tp in lifted.turning_points:
@@ -636,7 +637,7 @@ class _LeveragedCLA(CLA):
 
     Built only by :meth:`CLA._trace_leveraged`; its covariance is a
     :class:`cvxcla._leverage.SignedLift` and its last inequality row is the
-    gross-exposure cap. It differs from the plain CLA in three places, all
+    gross-exposure cap. It differs from the plain CLA in four places, all
     stemming from the lifted covariance being singular along "raise both legs of
     one asset":
 
@@ -647,12 +648,26 @@ class _LeveragedCLA(CLA):
       starts (the LP can return one when the cap is tight with a zero multiplier);
     * the up-front conditioning test is taken on the asset covariance, since the
       lifted form is singular as a whole but never on a free block that is traced.
+    * the cap row's events win ties (see :attr:`tie_priority`).
 
     Attributes:
         lift: The signed leg structure.
     """
 
     lift: LeverageLift | None = None
+    cap_row: int | None = None
+
+    @property
+    def tie_priority(self) -> int | None:
+        """The event-matrix row of the gross-exposure cap, whose events win ties.
+
+        Ties are otherwise broken by the lowest coordinate, and the cap is the last row.
+        Putting it first is what makes the masked walk finite at every tie: a masked leg's
+        multiplier slope is twice the cap's, so once the cap's own condition holds, every
+        masked leg's does too, and each state at which a lower coordinate is chosen is a
+        KKT point of a convex subproblem. ``None`` when the cap was resolved into bounds.
+        """
+        return None if self.cap_row is None else self.dimension + self.cap_row
 
     @property
     def _legs(self) -> LeverageLift:
