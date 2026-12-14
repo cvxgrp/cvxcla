@@ -23,13 +23,14 @@ by the same ``trace`` here.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Hashable
 from functools import cached_property
 from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 from numpy.typing import NDArray
 
-from .errors import NumericalError
+from .errors import CycleError, NumericalError
 
 # An event parameter within this many ulps of zero, relative to the first event, is lambda = 0.
 _ROUNDOFF_FLOOR = 100 * float(np.finfo(np.float64).eps)
@@ -255,6 +256,10 @@ def trace(problem: ParametricProblem) -> None:
     if prefer is None:
         prefer = getattr(problem, "stop", None)
     ends_trace = getattr(problem, "ends_trace", None)
+    # A problem that can name its states gets a repeat at one lambda caught at once,
+    # not after the iteration cap: the states visited at the current lambda are kept.
+    state_key: Callable[[Any], Hashable] | None = getattr(problem, "state_key", None)
+    visits = _Visits(state_key, problem.tol, lam, state)
     iterations = 0  # pragma: no mutate
 
     while True:  # pragma: no mutate
@@ -275,3 +280,41 @@ def trace(problem: ParametricProblem) -> None:
         state = problem.step(state, segment, sec, direction, lam)
         if ends_trace is not None and ends_trace(sec, direction):
             return
+        visits.record(lam, state)
+
+
+class _Visits:
+    """The states the walk has visited at the current ``lambda``, to catch a cycle.
+
+    The path is traced with non-increasing ``lambda``, so a cycle can only happen at a
+    fixed ``lambda``, through zero-length steps. The keys of the states visited at one
+    ``lambda`` are kept; a key seen twice there is a cycle. A step that moves ``lambda``
+    down by more than a round-off-scale fraction of ``|lambda|`` starts a new record.
+
+    The window is relative to ``|lambda|`` only, unlike :func:`tie_window`, which widens to
+    an absolute one near ``lambda = 0``. Near zero, distinct ``lambda`` values that the
+    tie window merges are reached by real steps along the path, and a state seen again
+    there is the path revisiting a face, not a cycle. Inert when the problem names no states.
+    """
+
+    def __init__(self, key: Callable[[Any], Hashable] | None, tol: float, lam: float, state: Any) -> None:
+        """Start the record at the first vertex."""
+        self.key = key
+        self.rate = min(tol, 1e-10)  # pragma: no mutate
+        self.anchor = lam
+        self.seen: set[Hashable] = set() if key is None else {key(state)}
+
+    def record(self, lam: float, state: Any) -> None:
+        """Record ``state``, reached at ``lam``; raise :class:`CycleError` on a repeat."""
+        if self.key is None:
+            return
+        # ``not >=`` rather than ``<``: from an anchor at infinity the comparison is with
+        # ``inf - inf`` (nan), and any finite lam must start a new record.
+        if lam != self.anchor and not lam >= self.anchor - self.rate * abs(self.anchor):
+            self.seen.clear()
+            self.anchor = lam
+        key = self.key(state)
+        if key in self.seen:
+            msg = f"the event walk returned to a state it had already visited at lambda={lam:.6g}"
+            raise CycleError(msg)
+        self.seen.add(key)

@@ -9,10 +9,12 @@ A trace can stop for three different reasons, and the remedy differs for each:
   domain the algorithm supports: a numerically singular free covariance block, or
   a maximum-return vertex whose free set cannot span its active constraints. A
   small ridge, a factor model, or a perturbation of the constraints usually helps.
-* :class:`NumericalError` -- the trace broke down numerically: the iteration cap
-  was hit, the feasibility projection did not converge (:class:`ProjectionError`),
-  a turning point failed its constraint validation (:class:`FeasibilityError`), or
-  the finished frontier failed its KKT check (:class:`OptimalityError`).
+* :class:`NumericalError` -- the trace broke down numerically: the event walk
+  returned to a state it had already visited at the same ``lambda``
+  (:class:`CycleError`), the iteration cap was hit, the feasibility projection did
+  not converge (:class:`ProjectionError`), a turning point failed its constraint
+  validation (:class:`FeasibilityError`), or the finished frontier failed its KKT
+  check (:class:`OptimalityError`).
 
 Every class derives from :class:`CLAError`, and also from the builtin exception the
 package raised before these classes existed (``ValueError`` for the first two,
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 __all__ = [
     "CLAError",
+    "CycleError",
     "DegenerateProblemError",
     "FeasibilityError",
     "InfeasibleProblemError",
@@ -49,6 +52,17 @@ class DegenerateProblemError(CLAError, ValueError):
 
 class NumericalError(CLAError, RuntimeError):
     """The trace broke down numerically."""
+
+
+class CycleError(NumericalError):
+    """The event walk returned to a state it had already visited at the same ``lambda``.
+
+    In exact arithmetic the walk never returns to a state; in floating point it can, when
+    round-off orders events that are tied, or nearly so, inconsistently, or loses an event.
+    The trace stops at the first repeat rather than looping until the iteration cap. The
+    remedy is the one for any degenerate problem: a small ridge on the covariance, or a
+    tiny perturbation of the returns or of the constraints.
+    """
 
 
 class FeasibilityError(NumericalError, ValueError):

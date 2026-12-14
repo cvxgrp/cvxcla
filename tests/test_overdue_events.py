@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cvxcla import CLA, CLAError, NumericalError
+from cvxcla import CLA, CLAError, CycleError
 from cvxcla import cla as cla_module
 from cvxcla._events import OVERDUE_RATE, fire_overdue
 from cvxcla.certificate import OPTIMALITY_THRESHOLD, certify
@@ -101,7 +101,7 @@ def test_discarding_the_late_event_loops(monkeypatch: pytest.MonkeyPatch) -> Non
     does hinges on the BLAS's round-off.
     """
     monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args: l_mat)
-    with pytest.raises(NumericalError, match="too many iterations"):
+    with pytest.raises(CycleError, match="already visited"):
         CLA(**_rank_deficient(30))
 
 

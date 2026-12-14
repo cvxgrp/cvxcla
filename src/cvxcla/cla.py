@@ -485,6 +485,15 @@ class CLA(InequalityConstrained):
         """The round-off level of each multiplier intercept (see :func:`cvxcla._units.gamma_noise`)."""
         return gamma_noise(segment, self.a, self.g_matrix, self.covariance_operator, self.q_vector)
 
+    def state_key(self, state: TurningPoint) -> bytes:
+        """The walk's state at ``state``: its free assets and its active rows.
+
+        The path tracer stops with :class:`cvxcla.errors.CycleError` when a key repeats at
+        one ``lambda``. Which bound a blocked asset holds is not part of the key: it cannot
+        change at a fixed ``lambda`` without the asset first becoming free.
+        """
+        return np.packbits(np.concatenate([state.free, state.active_ineq])).tobytes()
+
     def ends_trace(self, sec: int, direction: int) -> bool:
         """Whether the event ``(sec, direction)`` ends the trace: asset ``stop`` leaving its bound."""
         return sec == self.stop and direction >= 2
