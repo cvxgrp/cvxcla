@@ -160,7 +160,7 @@ def test_planted_echoes_leave_the_frontier_unchanged(monkeypatch: pytest.MonkeyP
 def test_without_the_guard_a_planted_echo_cycles(monkeypatch: pytest.MonkeyPatch, problem: dict) -> None:
     """The planted echo is a real cycle: with the guard removed the cycle check catches it."""
     _plant_echoes(monkeypatch)
-    monkeypatch.setattr(cla_module, "mask_echo", lambda l_mat, *args: l_mat)
+    monkeypatch.setattr(cla_module, "mask_echo", lambda l_mat, *args, **kwargs: l_mat)
     with pytest.raises(CycleError, match="already visited"):
         CLA(**problem)
 
@@ -171,7 +171,7 @@ def test_without_guard_or_cycle_check_a_planted_echo_hits_the_cap(
 ) -> None:
     """With the cycle check off as well, the same echo runs the tracer into its iteration cap."""
     _plant_echoes(monkeypatch)
-    monkeypatch.setattr(cla_module, "mask_echo", lambda l_mat, *args: l_mat)
+    monkeypatch.setattr(cla_module, "mask_echo", lambda l_mat, *args, **kwargs: l_mat)
     monkeypatch.setattr(CLA, "state_key", None)
     with pytest.raises(NumericalError, match="too many iterations"):
         CLA(**problem)

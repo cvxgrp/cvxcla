@@ -199,10 +199,10 @@ def select_next_event(
         ``(sec, direction, lam_next)`` for the chosen event, or ``None`` if no
         valid event remains above ``lambda = 0``.
     """
-    l_mat = l_mat.copy()  # do not mutate the caller's matrix
-    l_mat[l_mat > lam + tie_window(lam, tol, scale)] = -np.inf  # pragma: no mutate
+    # A masked copy: the caller's matrix is not changed.
+    l_mat = np.where(l_mat > lam + tie_window(lam, tol, scale), -np.inf, l_mat)  # pragma: no mutate
 
-    lam_max = np.max(l_mat)
+    lam_max = l_mat.max()
     # An event at lambda = 0 coincides with the endpoint ``finish`` records, so it
     # ends the trace rather than firing: under homogeneous constraints the path runs
     # along a ray into the origin and every free coordinate reaches its bound there
@@ -212,9 +212,14 @@ def select_next_event(
 
     # The tie window near zero is absolute, so it can reach entries at or below the floor;
     # those are lambda = 0 (the endpoint), never the event to fire.
-    tied = np.argwhere((l_mat >= lam_max - tie_window(lam_max, tol, scale)) & (l_mat > floor))  # pragma: no mutate
-    preferred = tied[tied[:, 0] == prefer]
-    sec, direction = preferred[0] if len(preferred) else tied[0]
+    tied = (l_mat >= lam_max - tie_window(lam_max, tol, scale)) & (l_mat > floor)  # pragma: no mutate
+    if prefer is None:
+        # The first tied entry in row-major order: the lowest (coordinate, event type).
+        sec, direction = divmod(int(tied.argmax()), tied.shape[1])
+    else:
+        ties = np.argwhere(tied)
+        preferred = ties[ties[:, 0] == prefer]
+        sec, direction = preferred[0] if len(preferred) else ties[0]
     # lambda is non-increasing along the path: clamp away any roundoff overshoot.
     return int(sec), int(direction), float(min(lam, l_mat[sec, direction]))
 

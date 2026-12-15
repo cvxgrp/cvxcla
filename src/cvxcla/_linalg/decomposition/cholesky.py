@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import warnings
 from collections.abc import Callable
 from typing import cast
@@ -12,8 +13,12 @@ from numpy.linalg import cholesky as _cholesky
 from ..core.types import Matrix, Vector
 
 try:  # SciPy's triangular solves keep a factored solve at O(n^2) per right-hand side.
-    from scipy.linalg import cho_factor as _cho_factor  # type: ignore[import-untyped]
-    from scipy.linalg import cho_solve as _cho_solve
+    # LAPACK's potrf/potrs are called directly: they are what scipy.linalg.cho_factor and
+    # cho_solve run, with the same arguments, so the bits agree, but without the wrappers'
+    # batching, dispatch and input checks, which cost more than a small solve itself.
+    from scipy.linalg.lapack import get_lapack_funcs  # type: ignore[import-untyped]
+
+    _dpotrf, _dpotrs = get_lapack_funcs(("potrf", "potrs"), dtype=np.float64)
 
     _HAVE_SCIPY = True
 except ImportError:  # pragma: no cover - depends on the environment; the fallback is tested by patching the flag
@@ -109,14 +114,19 @@ def _factored_solver(cov: Matrix) -> Callable[[Vector | Matrix], Vector | Matrix
         A function mapping a right-hand side of shape (n,) or (n, k) to the
         solution of the same shape.
     """
-    try:
-        if _HAVE_SCIPY and cov.shape[0]:  # older SciPy's cho_solve rejects a 0 x 0 factor
-            factor = _cho_factor(cov)
-            # cho_factor has already checked cov; skipping the rhs scan lets NaNs propagate.
-            return lambda rhs: cast("Vector | Matrix", _cho_solve(factor, rhs, check_finite=False))
-        _cholesky(cov)  # raises LinAlgError unless cov is positive-definite
-    except np.linalg.LinAlgError:
-        pass
+    if _HAVE_SCIPY and cov.shape[0]:  # older SciPy's cho_solve rejects a 0 x 0 factor
+        cov = np.asarray(cov, dtype=np.float64)
+        if not np.isfinite(cov).all():
+            # scipy.linalg.cho_factor's own check, kept so a non-finite matrix still fails loudly.
+            msg = "array must not contain infs or NaNs"
+            raise ValueError(msg)
+        factor, info = _dpotrf(cov, lower=False, clean=False)
+        if info == 0:
+            # The rhs is not scanned, so NaNs in it propagate.
+            return lambda rhs: cast("Vector | Matrix", _dpotrs(factor, rhs, lower=False)[0])
+    else:
+        with contextlib.suppress(np.linalg.LinAlgError):
+            _cholesky(cov)  # raises LinAlgError unless cov is positive-definite
     return lambda rhs: cast("Vector | Matrix", np.linalg.solve(cov, rhs))
 
 
