@@ -5,6 +5,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [3.1.0] - 2026-12-15
+
+### Bug Fixes
+- Let the gross-exposure cap's events win ties in the leveraged trace (#1046)
+- Drop the echo of the step just taken in the CLA trace (#1047)
+- Refuse a frontier that fails its KKT check (#1049)
+- Fire an event late by round-off instead of losing it (#1050)
+- Stop the trace at the first repeated state instead of at the iteration cap (#1054)
+- Raise DegenerateProblemError when a tie frees both legs of an asset (#1055)
+- Put the face start's blocked weights exactly on their bounds (#1057)
+- Keep the tie window relative to lambda in a deep tail (#1058)
+- Net the leveraged face start, and fire events late below the lambda resolution (#1059)
+- Hold the face start still, test it at the first lambda, keep held weights on their bounds (#1060)
+
+### Performance
+- Certify the points of a trace in blocks (#1056)
+
 ## [3.0.1] - 2026-12-12
 
 ### Bug Fixes
