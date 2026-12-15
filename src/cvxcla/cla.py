@@ -20,7 +20,7 @@ from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_c
 from ._events import fire_overdue, mask_echo, roundoff_events_at_zero, segment_events
 from ._face import FaceShift, snap_to_bounds, tied_start
 from ._inputs import check_finite_inputs, check_options, check_shapes, independent_equalities, own_inputs
-from ._kkt import Segment, critical_segment
+from ._kkt import Segment, critical_segment, stacked_rows
 from ._labels import as_names
 from ._leverage import LeverageLift, SignedLift, mask_leg_events, tighten_at_minimum_gross
 from ._projection import project_feasible
@@ -457,6 +457,11 @@ class CLA(InequalityConstrained):
         return np.atleast_1d(np.asarray(self.q, dtype=np.float64))
 
     @cached_property
+    def _q_scale(self) -> float:
+        """The largest ``|q_i|`` (``0`` when ``q`` is empty), a scale of the multipliers."""
+        return float(np.max(np.abs(self.q_vector), initial=0.0))
+
+    @cached_property
     def _scales(self) -> tuple[float, float]:
         """Return ``(lambda_scale, mu_scale)`` (see :func:`cvxcla._units.problem_scales`)."""
         return problem_scales(self._traced_mean, self.covariance_operator)
@@ -487,7 +492,8 @@ class CLA(InequalityConstrained):
         events = segment_events(
             segment, self.lower_bounds, self.upper_bounds, self.g_matrix, self.h_vector, lam_scale, mu_scale
         )
-        events = roundoff_events_at_zero(events, segment.gamma, self._gamma_noise(segment))
+        # segment_events returns a fresh matrix, so the passes below work on it in place.
+        events = roundoff_events_at_zero(events, segment.gamma, self._gamma_noise(segment), copy=False)
         if len(self.turning_points) >= 2:  # after the first vertex a step has been taken
             before = self.turning_points[-2]
             events = mask_echo(
@@ -498,8 +504,9 @@ class CLA(InequalityConstrained):
                 state.active_ineq,
                 state.lamb,
                 tie_window(state.lamb, self.tol, lam_scale),
+                copy=False,
             )
-        return fire_overdue(events, state.lamb, resolution=self._lambda_resolution)
+        return fire_overdue(events, state.lamb, resolution=self._lambda_resolution, copy=False)
 
     @property
     def _lambda_resolution(self) -> float:
@@ -513,7 +520,7 @@ class CLA(InequalityConstrained):
 
     def _gamma_noise(self, segment: Segment) -> NDArray[np.float64]:
         """The round-off level of each multiplier intercept (see :func:`cvxcla._units.gamma_noise`)."""
-        return gamma_noise(segment, self.a, self.g_matrix, self.covariance_operator, self.q_vector)
+        return gamma_noise(segment, self.q_vector)
 
     def state_key(self, state: TurningPoint) -> bytes:
         """The walk's state at ``state``: its free assets and its active rows.
@@ -579,17 +586,16 @@ class CLA(InequalityConstrained):
         """
         if np.isfinite(lam):
             lam_scale, mu_scale = self._scales
-            rows = np.vstack([self.a, self.g_matrix[segment.active_ineq]])
             check_held_bounds(
                 segment,
                 lam,
                 event,
-                rows,
+                segment.rows,
                 self.lower_bounds,
                 self.upper_bounds,
                 self.tol,
                 mu_scale,
-                max(lam_scale * mu_scale, float(np.max(np.abs(self.q_vector), initial=0.0))),
+                max(lam_scale * mu_scale, self._q_scale),
             )
 
     def __repr__(self) -> str:
@@ -681,11 +687,12 @@ class CLA(InequalityConstrained):
         but not exactly feasible; the projection clears it and is a strict no-op for
         the well-posed turning points that are already feasible.
         """
-        rows = np.vstack([self.a, self.g_matrix[active_ineq]])
+        rows = stacked_rows(self.a, self.g_matrix, active_ineq)
         if guard and not self._free_blocks_well_conditioned:
             guard_degeneracy(self.covariance_operator, lamb, free, rows)
         projected = self._project(weights, active_ineq)
-        if not np.array_equal(projected, weights):
+        # project_feasible returns a feasible point itself, unchanged.
+        if projected is not weights and not np.array_equal(projected, weights):
             # The projection is a Euclidean one: it spreads a residual over every weight off
             # its cap, so it lifts held weights a hair off their bounds. Where it acts, the
             # rows are first restored on the free weights alone. A blocked weight off its

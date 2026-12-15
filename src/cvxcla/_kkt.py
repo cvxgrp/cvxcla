@@ -53,19 +53,30 @@ def active_set(
         NumericalError: If every asset is blocked and ``allow_empty`` is not set,
             which makes the reduced system singular.
     """
-    blocked = ~free
-    if np.all(blocked) and not allow_empty:
+    if not free.any() and not allow_empty:
         msg = "All variables cannot be blocked"
         raise NumericalError(msg)
 
+    blocked = ~free
     at_upper = blocked & (np.abs(weights - upper) <= tol)  # pragma: no mutate
     at_lower = blocked & (np.abs(weights - lower) <= tol)  # pragma: no mutate
     free_in = ~(at_upper | at_lower)
 
-    fixed_weights = np.zeros(len(weights))
-    fixed_weights[at_upper] = upper[at_upper]
-    fixed_weights[at_lower] = lower[at_lower]
+    # Zero, then the upper bound where held there, then the lower bound (which wins
+    # where both are held, a box narrower than the tolerance).
+    fixed_weights = np.where(at_lower, lower, np.where(at_upper, upper, 0.0))
     return at_upper, at_lower, free_in, fixed_weights
+
+
+def stacked_rows(a: NDArray[np.float64], g: NDArray[np.float64], active_ineq: NDArray[np.bool_]) -> NDArray[np.float64]:
+    """The active constraint rows ``C = [A ; G_S]``: the equality rows, then the active inequality rows.
+
+    With no inequality row active this is ``A`` itself (made C-contiguous, as stacking
+    would), not a copy: the trace builds ``C`` at every turning point.
+    """
+    if active_ineq.any():
+        return np.vstack([a, g[active_ineq]])
+    return np.ascontiguousarray(a)
 
 
 def solve_kkt(
@@ -129,14 +140,48 @@ def solve_kkt(
         Together they satisfy ``Sigma w - q - lam mean + A^T nu + G^T eta = 0`` on
         the free assets.
     """
+    solution = _solve_kkt(
+        cov, mean, a, b, g, h, free_in, fixed_weights, active_ineq, stacked_rows(a, g, active_ineq), linear, dense
+    )
+    return solution[:8]
+
+
+def _solve_kkt(
+    cov: QuadraticForm,
+    mean: NDArray[np.float64],
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    g: NDArray[np.float64],
+    h: NDArray[np.float64],
+    free_in: NDArray[np.bool_],
+    fixed_weights: NDArray[np.float64],
+    active_ineq: NDArray[np.bool_],
+    c: NDArray[np.float64],
+    linear: NDArray[np.float64] | None,
+    dense: bool,
+) -> tuple[
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float64],
+]:
+    """:func:`solve_kkt` on the stacked rows ``c`` (see :func:`stacked_rows`), also returning ``Sigma r_alpha``.
+
+    The product ``Sigma r_alpha`` enters ``gamma`` and, later, its round-off level
+    (:func:`cvxcla._units.gamma_noise`); returning it saves forming it twice.
+    """
     m = a.shape[0]
     ns = len(mean)
     p = g.shape[0]
     out = ~free_in
-    # Stack the active inequality rows beneath the equality rows; the active
-    # rows are held at equality (g_i w = h_i), so C/d is the equality system
-    # of the reduced QP at this vertex.
-    c = np.vstack([a, g[active_ineq]])
+    # The active inequality rows sit beneath the equality rows in c; they are held
+    # at equality (g_i w = h_i), so C/d is the equality system of the reduced QP
+    # at this vertex.
     d = np.concatenate([b, h[active_ineq]])
     c_free = c[:, free_in]
     q = np.zeros(ns) if linear is None else linear
@@ -162,7 +207,8 @@ def solve_kkt(
     r_beta = np.zeros(ns)
     r_beta[free_in] = x_beta
 
-    gamma = cov.matvec(r_alpha) + c.T @ nu_alpha - q
+    sigma_alpha = np.asarray(cov.matvec(r_alpha), dtype=np.float64)
+    gamma = sigma_alpha + c.T @ nu_alpha - q
     delta = cov.matvec(r_beta) + c.T @ nu_beta - mean
 
     # The tail of the stacked multiplier is the inequality multiplier eta(lam)
@@ -170,9 +216,10 @@ def solve_kkt(
     # inactive rows, which have no release event).
     eta_alpha = np.zeros(p)
     eta_beta = np.zeros(p)
-    eta_alpha[active_ineq] = nu_alpha[m:]
-    eta_beta[active_ineq] = nu_beta[m:]
-    return r_alpha, r_beta, gamma, delta, eta_alpha, eta_beta, nu_alpha[:m], nu_beta[:m]
+    if c.shape[0] > m:
+        eta_alpha[active_ineq] = nu_alpha[m:]
+        eta_beta[active_ineq] = nu_beta[m:]
+    return r_alpha, r_beta, gamma, delta, eta_alpha, eta_beta, nu_alpha[:m], nu_beta[:m], sigma_alpha
 
 
 class Segment(NamedTuple):
@@ -190,7 +237,9 @@ class Segment(NamedTuple):
     that drive an *inactive* row becoming active are recomputed from
     ``r_alpha``/``r_beta`` directly in :func:`cvxcla._events.ineq_event_ratios`.
     The equality multipliers ``nu_alpha + lam * nu_beta`` are carried so the
-    turning points can record them.
+    turning points can record them. The segment also keeps the active rows ``rows``
+    (``[A ; G_S]``) and the product ``sigma_alpha`` (``Sigma r_alpha``), which the
+    checks at its end reuse rather than form again.
     """
 
     r_alpha: NDArray[np.float64]
@@ -205,6 +254,8 @@ class Segment(NamedTuple):
     eta_beta: NDArray[np.float64]
     nu_alpha: NDArray[np.float64]
     nu_beta: NDArray[np.float64]
+    rows: NDArray[np.float64]
+    sigma_alpha: NDArray[np.float64]
 
 
 def guard_active_rows(c: NDArray[np.float64], free_in: NDArray[np.bool_], lamb: float) -> None:
@@ -233,9 +284,13 @@ def guard_active_rows(c: NDArray[np.float64], free_in: NDArray[np.bool_], lamb: 
         return
     block = c[:, free_in]
     n_free = block.shape[1]
-    norms = np.linalg.norm(block, axis=1)
-    if n_free >= rows and np.all(norms > 0):
-        sv = np.linalg.svd(block / norms[:, None], compute_uv=False)
+    # The squared row norms; np.linalg.norm(block, axis=1) is their square root.
+    squares = np.add.reduce(block * block, axis=1)
+    if n_free >= rows and (squares > 0).all():
+        if rows == 1:
+            # One nonzero row has a single singular value, so its spread is 1: no SVD needed.
+            return
+        sv = np.linalg.svd(block / np.sqrt(squares)[:, None], compute_uv=False)
         if sv[-1] >= RCOND_FLOOR * sv[0]:
             return
     msg = (
@@ -291,7 +346,7 @@ def critical_segment(
         DegenerateProblemError: If the active rows do not have full row rank on the
             free set (see :func:`guard_active_rows`).
     """
-    rows = np.vstack([a, g[state.active_ineq]])
+    rows = stacked_rows(a, g, state.active_ineq)
     # With no constraint rows an all-blocked vertex is nondegenerate (free count ==
     # row count == 0): the maximum-return vertex of a box-only problem is one.
     at_upper, at_lower, free_in, fixed_weights = active_set(
@@ -299,8 +354,8 @@ def critical_segment(
     )
     guard_active_rows(rows, free_in, state.lamb)
     dense = not well_conditioned and float(cov.rcond_free(np.flatnonzero(free_in))) < RCOND_FLOOR
-    r_alpha, r_beta, gamma, delta, eta_alpha, eta_beta, nu_alpha, nu_beta = solve_kkt(
-        cov, mean, a, b, g, h, free_in, fixed_weights, state.active_ineq, linear, dense
+    r_alpha, r_beta, gamma, delta, eta_alpha, eta_beta, nu_alpha, nu_beta, sigma_alpha = _solve_kkt(
+        cov, mean, a, b, g, h, free_in, fixed_weights, state.active_ineq, rows, linear, dense
     )
     return Segment(
         r_alpha,
@@ -315,4 +370,6 @@ def critical_segment(
         eta_beta,
         nu_alpha,
         nu_beta,
+        rows,
+        sigma_alpha,
     )
