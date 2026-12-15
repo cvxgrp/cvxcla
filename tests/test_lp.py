@@ -62,3 +62,41 @@ def test_default_bounds_are_nonnegative():
     res = linprog(np.array([1.0, 2.0]), A_eq=np.ones((1, 2)), b_eq=np.ones(1))
     np.testing.assert_allclose(res.x, [1.0, 0.0])
     assert res.ineqlin.marginals.shape == (0,)
+
+
+def _margin_lp(seed: int) -> dict:
+    """A small max-margin LP in the shape the certificate solves."""
+    rng = np.random.default_rng(seed)
+    q, k = 3, 12
+    return {
+        "c": np.r_[np.zeros(q), -1.0],
+        "A_ub": np.hstack([rng.standard_normal((k, q)), np.ones((k, 1))]),
+        "b_ub": rng.standard_normal(k),
+        "bounds": [(None, None)] * q + [(None, 1.0)],
+    }
+
+
+def test_the_reused_solver_keeps_nothing_between_solves():
+    """A solve after another problem gives the same bits as the first: no model or basis leaks."""
+    first = linprog(**_margin_lp(0))
+    linprog(**_margin_lp(1))
+    linprog(c=[1.0, 1.0], A_eq=[[1.0, 1.0]], b_eq=[1.0])
+    again = linprog(**_margin_lp(0))
+    assert again.status == first.status == 0
+    assert np.array_equal(again.x, first.x)
+    assert np.array_equal(again.ineqlin.marginals, first.ineqlin.marginals)
+
+
+def test_every_thread_has_its_own_solver():
+    """The solver is per thread, so concurrent solves never share one."""
+    import threading
+
+    from cvxcla import _lp
+
+    mine = _lp._solver()
+    theirs = []
+    thread = threading.Thread(target=lambda: theirs.append(_lp._solver()))
+    thread.start()
+    thread.join()
+    assert theirs[0] is not mine
+    assert _lp._solver() is mine

@@ -208,7 +208,7 @@ class TestBlocks:
                 yield point
 
         real_trace_points, real_block = certificate._trace_points, certificate._block
-        monkeypatch.setattr(certificate, "_trace_points", lambda c, f: counted(real_trace_points(c, f)))
+        monkeypatch.setattr(certificate, "_trace_points", lambda c, *args: counted(real_trace_points(c, *args)))
 
         def block(weights, lams, *args):
             nonlocal done

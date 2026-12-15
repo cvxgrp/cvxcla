@@ -54,6 +54,9 @@ Looser than :data:`PASS_THRESHOLD`: on an ill-conditioned covariance (eigenvalue
 ``1e-9``) round-off alone leaves residuals up to a few ``1e-7`` on correct frontiers, while
 a trace that has left the frontier shows ``1e-4`` and more."""
 _ABOVE = (1.0, 2.0, 4.0)  # multiples of the first finite lambda at which the start is tested (see trace_points)
+# The ends of that range, all :func:`check_optimal` tests: the lambda at which a fixed point is
+# optimal form an interval (see trace_points), so the start optimal at both is optimal between.
+_ABOVE_ENDS = (1.0, 4.0)
 
 _MatVec = Callable[[NDArray[np.float64]], NDArray[np.float64]]
 
@@ -208,7 +211,7 @@ def _block(
     g: NDArray[np.float64],
     h: NDArray[np.float64],
     tol: float,
-) -> list[PointResiduals]:
+) -> KKTResiduals:
     """KKT residuals of ``min 1/2 w'Sw - (q + lam mu)'w`` s.t. ``Aw = b, Gw <= h, l <= w <= u``.
 
     Each column of ``weights`` is one point, at the matching entry of ``lams``. Every point
@@ -218,6 +221,10 @@ def _block(
     adds only zero singular values. One stacked SVD then gives every point's rank, at the
     cutoff of :func:`numpy.linalg.lstsq` and :func:`numpy.linalg.matrix_rank`
     (``s_max * eps * max(free, active rows)``), and its minimum-norm multipliers.
+
+    Returns the largest residual of each condition over the block's points, as
+    :meth:`KKTResiduals.including` would fold them one at a time (a NaN residual is
+    skipped, as there), without building a :class:`PointResiduals` per point.
     """
     at_lower = np.abs(weights - lower[:, None]) <= tol
     at_upper = (np.abs(weights - upper[:, None]) <= tol) & ~at_lower
@@ -291,21 +298,36 @@ def _block(
         ]
     )
     stationarity = np.max(np.abs(np.where(free, full, 0.0)), axis=0, initial=0.0)
-    return [
-        PointResiduals(
-            primal=float(primal[j]),
-            stationarity=float(stationarity[j] / scale[j]),
-            dual=float(dual[j] / scale[j]),
-            complementarity=float(complementarity[j] / scale[j]),
-            vertex=bool(vertex[j]),
-        )
-        for j in range(lams.size)
-    ]
+    return KKTResiduals(
+        points=int(lams.size),
+        vertices=int(np.count_nonzero(vertex)),
+        primal=_largest(primal),
+        stationarity=_largest(stationarity / scale),
+        dual=_largest(dual / scale),
+        complementarity=_largest(complementarity / scale),
+    )
+
+
+def _largest(values: NDArray[np.float64]) -> float:
+    """The largest entry, at least ``0``, skipping NaN as ``max(0.0, ...)`` folded point by point does."""
+    return float(np.fmax.reduce(values, initial=0.0))
+
+
+def _merged(first: KKTResiduals, second: KKTResiduals) -> KKTResiduals:
+    """The residuals of two disjoint sets of points together."""
+    return KKTResiduals(
+        points=first.points + second.points,
+        vertices=first.vertices + second.vertices,
+        primal=max(first.primal, second.primal),
+        stationarity=max(first.stationarity, second.stationarity),
+        dual=max(first.dual, second.dual),
+        complementarity=max(first.complementarity, second.complementarity),
+    )
 
 
 def _fold(
     points: Iterable[tuple[float, NDArray[np.float64]]],
-    certify_block: Callable[[NDArray[np.float64], NDArray[np.float64]], list[PointResiduals]],
+    certify_block: Callable[[NDArray[np.float64], NDArray[np.float64]], KKTResiduals],
     width: int,
 ) -> KKTResiduals:
     """Certify ``points`` in blocks of ``width`` columns and fold their residuals together.
@@ -319,8 +341,7 @@ def _fold(
     while chunk := list(islice(stream, width)):
         lams = np.array([lam for lam, _ in chunk])
         weights = np.column_stack([w for _, w in chunk])
-        for point in certify_block(weights, lams):
-            residuals = residuals.including(point)
+        residuals = _merged(residuals, certify_block(weights, lams))
     return residuals
 
 
@@ -348,13 +369,19 @@ def trace_points(cla: CLA) -> list[tuple[float, NDArray[np.float64]]]:
     return list(_trace_points(cla, _FRACTIONS))
 
 
-def _trace_points(cla: CLA, fractions: tuple[float, ...]) -> Iterator[tuple[float, NDArray[np.float64]]]:
-    """Yield the points of :func:`trace_points`, with ``fractions`` of every segment as its interior points."""
+def _trace_points(
+    cla: CLA, fractions: tuple[float, ...], above: tuple[float, ...] = _ABOVE
+) -> Iterator[tuple[float, NDArray[np.float64]]]:
+    """Yield the points of :func:`trace_points`.
+
+    ``fractions`` of every segment are its interior points, and the start is tested at
+    ``above`` times the first finite ``lambda``.
+    """
     tps = cla.turning_points
     finite = [tp.lamb for tp in tps if np.isfinite(tp.lamb)]
     for hi, lo in pairwise(tps):
         if not np.isfinite(hi.lamb):
-            yield from ((c * finite[0], hi.weights) for c in _ABOVE)
+            yield from ((c * finite[0], hi.weights) for c in above)
             continue
         if hi.lamb - lo.lamb <= 1e-12 * max(1.0, abs(hi.lamb)):  # pragma: no mutate
             continue
@@ -424,7 +451,10 @@ def check_optimal(cla: CLA) -> KKTResiduals:
 
     Along a segment the weights and ``lambda`` are affine, and so are the KKT residuals,
     so a segment off the frontier shows it at its midpoint; testing that one point costs a
-    third of :func:`certify`. The trace raises when the result does not hold at
+    third of :func:`certify`. The held start is tested at the two ends of the range
+    :func:`certify` samples, one and four times the first finite ``lambda``: the ``lambda``
+    at which it is optimal form an interval, so the point between adds nothing (and each
+    costs a linear program when the start is a vertex). The trace raises when the result does not hold at
     :data:`OPTIMALITY_THRESHOLD`.
 
     Args:
@@ -433,17 +463,21 @@ def check_optimal(cla: CLA) -> KKTResiduals:
     Returns:
         The residuals of the midpoints and of the maximum-return vertex.
     """
-    return _residuals(cla, None, ACTIVE_TOL, _MIDPOINT)
+    return _residuals(cla, None, ACTIVE_TOL, _MIDPOINT, _ABOVE_ENDS)
 
 
 def _residuals(
-    cla: CLA, covariance: NDArray[np.float64] | QuadraticForm | None, tol: float, fractions: tuple[float, ...]
+    cla: CLA,
+    covariance: NDArray[np.float64] | QuadraticForm | None,
+    tol: float,
+    fractions: tuple[float, ...],
+    above: tuple[float, ...] = _ABOVE,
 ) -> KKTResiduals:
-    """The certificate of :func:`certify`, testing ``fractions`` of every segment."""
+    """The certificate of :func:`certify`, testing ``fractions`` of every segment and the start at ``above``."""
     n = cla.dimension
     matvec = _as_matvec(cla.covariance_operator if covariance is None else covariance, n)
     q, a, b, g, h = _constraints(cla)
-    points = _trace_points(cla, fractions)
+    points = _trace_points(cla, fractions, above)
     if cla.leverage is None:
         lower, upper = cla.lower_bounds, cla.upper_bounds
         return _fold(
@@ -506,7 +540,7 @@ def _certify_leveraged(
 
     mean, q_lift, a_lift = lift.T @ cla.mean, lift.T @ q, a @ lift
 
-    def block(w: NDArray[np.float64], lams: NDArray[np.float64]) -> list[PointResiduals]:
+    def block(w: NDArray[np.float64], lams: NDArray[np.float64]) -> KKTResiduals:
         x = np.maximum(leg_sign[:, None] * w[leg_asset], 0.0)
         return _block(x, lams, lifted, mean, q_lift, leg_lower, leg_upper, a_lift, b, g_lift, h_lift, tol)
 

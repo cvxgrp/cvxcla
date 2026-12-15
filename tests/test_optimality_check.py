@@ -52,8 +52,8 @@ def test_the_check_tests_one_midpoint_per_segment() -> None:
         for hi, lo in zip(cla.turning_points, cla.turning_points[1:], strict=False)
         if np.isfinite(hi.lamb) and hi.lamb > lo.lamb
     )
-    assert check_optimal(cla).points == segments + 3  # plus the start at 1, 2 and 4 times the first lambda
-    assert len(trace_points(cla)) == 3 * segments + 3  # certify keeps all three interior points
+    assert check_optimal(cla).points == segments + 2  # plus the start at 1 and 4 times the first lambda
+    assert len(trace_points(cla)) == 3 * segments + 3  # certify keeps all three interior points, and 2 times too
     assert check_optimal(cla).holds(PASS_THRESHOLD)
     assert certify(cla).holds(PASS_THRESHOLD)
 
