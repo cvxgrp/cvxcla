@@ -221,6 +221,8 @@ class TestHeldBoundCertificate:
             eta_beta=np.zeros(2),
             nu_alpha=np.zeros(1),
             nu_beta=np.zeros(1),
+            rows=np.ones((1, 2)),
+            sigma_alpha=np.zeros(2),
         )
         rows = np.ones((1, 2))  # the budget; no inequality row is active
         check_held_bounds(segment, 1.0, -1, rows, np.array([1.0, 0.0]), np.array([2.0, 1.0]), 1e-9, 1.0, 1.0)
@@ -240,6 +242,8 @@ class TestHeldBoundCertificate:
             eta_beta=np.zeros(0),
             nu_alpha=np.zeros(1),
             nu_beta=np.zeros(1),
+            rows=np.ones((1, 2)),
+            sigma_alpha=np.zeros(2),
         )
         with pytest.raises(DegenerateProblemError, match="should have left"):
             check_held_bounds(segment, 1.0, -1, np.ones((1, 2)), np.zeros(2), np.full(2, 2.0), 1e-9, 1.0, 1.0)
@@ -263,6 +267,8 @@ class TestHeldBoundCertificate:
             eta_beta=np.zeros(0),
             nu_alpha=np.zeros(0),
             nu_beta=np.zeros(0),
+            rows=np.zeros((0, 2)),
+            sigma_alpha=np.zeros(2),
         )
         with pytest.raises(DegenerateProblemError, match="should have left"):
             check_held_bounds(segment, 1.0, -1, np.zeros((0, 2)), np.zeros(2), np.full(2, 2.0), 1e-9, 1.0, 1.0)

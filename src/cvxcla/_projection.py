@@ -69,7 +69,7 @@ def project_feasible(
     """
     # Well-posed turning points are already strictly feasible: return them
     # unchanged so the projection never perturbs the exact frontier.
-    if np.all(weights >= lower) and np.all(weights <= upper):
+    if (weights >= lower).all() and (weights <= upper).all():
         return weights
 
     if _is_capped_simplex(active_ineq, a):

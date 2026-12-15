@@ -11,6 +11,7 @@ right-hand side.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -38,6 +39,22 @@ Bound = tuple[float | None, float | None]
 
 FEASIBILITY_TOLERANCE = 1e-7
 """HiGHS's default primal and dual feasibility tolerance, set on every solve unless overridden."""
+
+# One solver per thread, cleared before every solve: building a Highs object costs about a
+# quarter of a small solve, and a shared one is not safe across threads.
+_SOLVERS = threading.local()
+
+
+def _solver() -> highspy.Highs:
+    """This thread's HiGHS instance, with no model, solution or basis; built on first use."""
+    h: highspy.Highs | None = getattr(_SOLVERS, "highs", None)
+    if h is None:
+        h = highspy.Highs()  # type: ignore[no-untyped-call]  # highspy leaves __init__ unannotated
+        h.setOptionValue("output_flag", False)
+        _SOLVERS.highs = h
+    else:
+        h.clearModel()  # drops the model and all solver data (solution, basis); keeps the options
+    return h
 
 
 @dataclass(frozen=True)
@@ -125,8 +142,7 @@ def linprog(
     lp.a_matrix_.index_ = rows.astype(np.int32)
     lp.a_matrix_.value_ = matrix[rows, cols]
 
-    h = highspy.Highs()  # type: ignore[no-untyped-call]  # highspy leaves __init__ unannotated
-    h.setOptionValue("output_flag", False)
+    h = _solver()
     h.setOptionValue("primal_feasibility_tolerance", feasibility_tolerance)
     h.setOptionValue("dual_feasibility_tolerance", feasibility_tolerance)
     h.passModel(lp)

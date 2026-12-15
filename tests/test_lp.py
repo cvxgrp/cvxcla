@@ -64,6 +64,44 @@ def test_default_bounds_are_nonnegative():
     assert res.ineqlin.marginals.shape == (0,)
 
 
+def _margin_lp(seed: int) -> dict:
+    """A small max-margin LP in the shape the certificate solves."""
+    rng = np.random.default_rng(seed)
+    q, k = 3, 12
+    return {
+        "c": np.r_[np.zeros(q), -1.0],
+        "A_ub": np.hstack([rng.standard_normal((k, q)), np.ones((k, 1))]),
+        "b_ub": rng.standard_normal(k),
+        "bounds": [(None, None)] * q + [(None, 1.0)],
+    }
+
+
+def test_the_reused_solver_keeps_nothing_between_solves():
+    """A solve after another problem gives the same bits as the first: no model or basis leaks."""
+    first = linprog(**_margin_lp(0))
+    linprog(**_margin_lp(1))
+    linprog(c=[1.0, 1.0], A_eq=[[1.0, 1.0]], b_eq=[1.0])
+    again = linprog(**_margin_lp(0))
+    assert again.status == first.status == 0
+    assert np.array_equal(again.x, first.x)
+    assert np.array_equal(again.ineqlin.marginals, first.ineqlin.marginals)
+
+
+def test_every_thread_has_its_own_solver():
+    """The solver is per thread, so concurrent solves never share one."""
+    import threading
+
+    from cvxcla import _lp
+
+    mine = _lp._solver()
+    theirs = []
+    thread = threading.Thread(target=lambda: theirs.append(_lp._solver()))
+    thread.start()
+    thread.join()
+    assert theirs[0] is not mine
+    assert _lp._solver() is mine
+
+
 def test_a_tighter_feasibility_tolerance_is_honoured():
     """At 1e-10, HiGHS's tightest tolerance, the solution violates no row by more than that."""
     rng = np.random.default_rng(5)
@@ -73,4 +111,9 @@ def test_a_tighter_feasibility_tolerance_is_honoured():
     tight = linprog(**problem, feasibility_tolerance=1e-10)
     assert tight.status == 0
     assert np.max(a @ tight.x - b) <= 1e-10
-    assert linprog(**problem).status == 0  # and at the default tolerance
+    # The solver is reused across solves: the next one is back at HiGHS's default.
+    assert linprog(**problem).status == 0
+    from cvxcla import _lp
+
+    for option in ("primal_feasibility_tolerance", "dual_feasibility_tolerance"):
+        assert _lp._solver().getOptionValue(option)[1] == _lp.FEASIBILITY_TOLERANCE

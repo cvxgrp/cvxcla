@@ -16,6 +16,9 @@ from numpy.typing import NDArray
 
 from ._kkt import Segment
 
+# The noise floor of a slope, sqrt(machine epsilon), taken once rather than per segment.
+_SQRT_EPS = float(np.sqrt(np.finfo(np.float64).eps))
+
 
 def event_ratios(
     r_alpha: NDArray[np.float64],
@@ -63,11 +66,12 @@ def event_ratios(
         The ``(n, 4)`` matrix of critical lambdas.
     """
     ns = len(r_alpha)
-    eps = np.sqrt(np.finfo(np.float64).eps)
+    eps = _SQRT_EPS
     beta_eps = eps if beta_floor is None else beta_floor
     delta_eps = eps if delta_floor is None else delta_floor
     # 4 columns = the 4 event types; extra unused columns are harmless.
-    l_mat = np.full((ns, 4), -np.inf)  # pragma: no mutate
+    l_mat = np.empty((ns, 4))
+    l_mat.fill(-np.inf)  # pragma: no mutate
 
     # Precompute each event mask exactly once. The <,> vs <=,>= choice at
     # the eps boundary is numerically irrelevant — a slope/derivative
@@ -83,10 +87,14 @@ def event_ratios(
     # dirchg >= 2, so swapping a column *within* a group (0<->1 or 2<->3) is
     # behaviourally identical and marked no-mutate. Crossing the 1<->2 group
     # boundary IS exercised by the frontier tests.
-    l_mat[beta_down, 0] = (upper[beta_down] - r_alpha[beta_down]) / r_beta[beta_down]  # pragma: no mutate
-    l_mat[beta_up, 1] = (lower[beta_up] - r_alpha[beta_up]) / r_beta[beta_up]
-    l_mat[delta_down, 2] = -gamma[delta_down] / delta[delta_down]  # pragma: no mutate
-    l_mat[delta_up, 3] = -gamma[delta_up] / delta[delta_up]
+    # Each ratio is divided only where its mask holds, straight into its column; the
+    # other entries keep -inf. Element by element this is the same arithmetic as
+    # dividing the masked entries out, without gathering and scattering them.
+    np.divide(upper - r_alpha, r_beta, out=l_mat[:, 0], where=beta_down)  # pragma: no mutate
+    np.divide(lower - r_alpha, r_beta, out=l_mat[:, 1], where=beta_up)
+    minus_gamma = -gamma
+    np.divide(minus_gamma, delta, out=l_mat[:, 2], where=delta_down)  # pragma: no mutate
+    np.divide(minus_gamma, delta, out=l_mat[:, 3], where=delta_up)
     return l_mat
 
 
@@ -135,7 +143,7 @@ def ineq_event_ratios(
     if p == 0:
         return l_mat
 
-    eps = np.sqrt(np.finfo(np.float64).eps)
+    eps = _SQRT_EPS
     slack_eps = eps if slack_floor is None else slack_floor
     eta_eps = eps if eta_floor is None else eta_floor
     inactive = ~active_ineq
@@ -159,6 +167,7 @@ def roundoff_events_at_zero(
     l_mat: NDArray[np.float64],
     gamma: NDArray[np.float64],
     gamma_noise: NDArray[np.float64],
+    copy: bool = True,
 ) -> NDArray[np.float64]:
     """Put the leave-a-bound events whose intercept is round-off at ``lambda = 0``.
 
@@ -171,11 +180,13 @@ def roundoff_events_at_zero(
         l_mat: The event matrix whose first ``len(gamma)`` rows are the box events.
         gamma: The multiplier intercepts of the box events.
         gamma_noise: Per-asset round-off level of ``gamma``.
+        copy: Work on a copy of ``l_mat``; ``False`` changes ``l_mat`` in place.
 
     Returns:
-        The event matrix with those events at zero (a copy).
+        The event matrix with those events at zero (a copy unless ``copy`` is ``False``).
     """
-    l_mat = l_mat.copy()
+    if copy:
+        l_mat = l_mat.copy()
     n = gamma.shape[0]
     box = l_mat[:n, 2:]
     at_zero = (np.abs(gamma) <= gamma_noise)[:, None] & np.isfinite(box)
@@ -219,7 +230,7 @@ def segment_events(
     Returns:
         The stacked ``(n + p, 4)`` event matrix.
     """
-    eps = np.sqrt(np.finfo(np.float64).eps)
+    eps = _SQRT_EPS
     weight_floor = eps / lam_scale
     multiplier_floor = eps * mu_scale
     box = event_ratios(
@@ -235,6 +246,8 @@ def segment_events(
         beta_floor=weight_floor,
         delta_floor=multiplier_floor,
     )
+    if not g.shape[0]:
+        return box
     ineq = ineq_event_ratios(
         segment.r_alpha,
         segment.r_beta,
@@ -257,6 +270,7 @@ def mask_echo(
     active_after: NDArray[np.bool_],
     lam: float,
     window: float,
+    copy: bool = True,
 ) -> NDArray[np.float64]:
     """Drop the echo of the step just taken: its reverse event at the same ``lam``.
 
@@ -278,21 +292,25 @@ def mask_echo(
         active_after: Active-row mask after the step.
         lam: The ``lambda`` of the step.
         window: The tie window at ``lam`` (see :func:`cvxcla.pathtracer.tie_window`).
+        copy: Work on a copy of ``l_mat``; ``False`` changes ``l_mat`` in place.
 
     Returns:
-        A copy of ``l_mat`` with the echo events set to ``-inf``.
+        ``l_mat`` (a copy unless ``copy`` is ``False``) with the echo events set to ``-inf``.
     """
-    l_mat = l_mat.copy()
+    if copy:
+        l_mat = l_mat.copy()
     n = free_after.shape[0]
-    near = l_mat >= lam - window
-    reverse = np.zeros_like(near)
-    # A weight that left a bound must not return to one; one that reached a bound must not leave.
-    reverse[:n, :2] = (free_after & ~free_before)[:, None]
-    reverse[:n, 2:] = (free_before & ~free_after)[:, None]
-    # A row that entered must not release (column 1); one that released must not enter (column 0).
-    reverse[n:, 1] = active_after & ~active_before
-    reverse[n:, 0] = active_before & ~active_after
-    l_mat[reverse & near] = -np.inf
+    threshold = lam - window
+    # A weight that left a bound must not return to one (columns 0, 1); one that reached a
+    # bound must not leave (columns 2, 3). A row that entered must not release (column 1);
+    # one that released must not enter (column 0). Only the flipped coordinates are visited.
+    for i in np.flatnonzero(free_after != free_before).tolist():
+        echo = l_mat[i, :2] if free_after[i] else l_mat[i, 2:]  # a view: masked in place
+        echo[echo >= threshold] = -np.inf
+    for i in np.flatnonzero(active_after != active_before).tolist():
+        col = 1 if active_after[i] else 0
+        if l_mat[n + i, col] >= threshold:
+            l_mat[n + i, col] = -np.inf
     return l_mat
 
 
@@ -301,7 +319,7 @@ OVERDUE_RATE = 1e-6
 
 
 def fire_overdue(
-    l_mat: NDArray[np.float64], lam: float, rate: float = OVERDUE_RATE, resolution: float = 0.0
+    l_mat: NDArray[np.float64], lam: float, rate: float = OVERDUE_RATE, resolution: float = 0.0, copy: bool = True
 ) -> NDArray[np.float64]:
     """Fire now the events whose critical ``lambda`` lies just above the current one.
 
@@ -329,11 +347,14 @@ def fire_overdue(
         lam: The current ``lambda``; at ``inf`` (the first vertex) nothing is above it.
         rate: The largest relative gap above ``lam`` of an event fired now.
         resolution: The largest absolute gap above ``lam`` of an event fired now.
+        copy: Work on a copy of ``l_mat``; ``False`` changes ``l_mat`` in place.
 
     Returns:
-        A copy of ``l_mat`` with those events at ``lam``.
+        ``l_mat`` (a copy unless ``copy`` is ``False``) with those events at ``lam``.
     """
-    l_mat = l_mat.copy()
-    late = (l_mat > lam) & ((l_mat <= lam + rate * abs(lam)) | (l_mat <= lam + resolution))
+    if copy:
+        l_mat = l_mat.copy()
+    # x <= u or x <= v is x <= max(u, v).
+    late = (l_mat > lam) & (l_mat <= max(lam + rate * abs(lam), lam + resolution))
     l_mat[late] = lam  # pragma: no mutate
     return l_mat

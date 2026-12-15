@@ -12,7 +12,7 @@ import pytest
 from scipy.optimize import minimize
 
 from cvxcla import CLA, CycleError, FactorCovariance, Lasso
-from cvxcla._events import event_ratios
+from cvxcla._events import event_ratios, ineq_event_ratios
 from cvxcla._kkt import active_set, solve_kkt
 from cvxcla._lasso_bounded import kkt_violation
 from cvxcla._projection import project_feasible
@@ -1092,6 +1092,14 @@ class TestCLAInternals:
         # asset has no "move to a bound" event (columns 0, 1).
         assert np.all(l_mat[free_in][:, 2:] == -np.inf)
         assert np.all(l_mat[~free_in][:, :2] == -np.inf)
+
+    def test_ineq_event_ratios_without_rows(self):
+        """With no inequality rows the row-event block is empty, with the box block's four columns."""
+        n = 3
+        l_mat = ineq_event_ratios(
+            np.ones(n), np.ones(n), np.zeros(0), np.zeros(0), np.zeros(0, dtype=bool), np.zeros((0, n)), np.zeros(0)
+        )
+        assert l_mat.shape == (0, 4)
 
     def test_select_next_event_bland_lowest_index_tiebreak(self, cla):
         """Among ratios tied within tol, the lowest (asset, event) index wins."""
