@@ -20,6 +20,7 @@ from .types import TurningPoint
 
 # Multiplier intercepts within this many ulps per dimension of the terms that form them are zero.
 _GAMMA_NOISE_ULPS = 100
+_EPS = float(np.finfo(np.float64).eps)
 
 MeanShift = tuple[float, float, NDArray[np.float64]]
 
@@ -113,13 +114,7 @@ def problem_scales(mean: NDArray[np.float64], covariance: QuadraticForm) -> tupl
     return cov_scale / mu_scale, mu_scale
 
 
-def gamma_noise(
-    segment: Segment,
-    a: NDArray[np.float64],
-    g: NDArray[np.float64],
-    covariance: QuadraticForm,
-    q: NDArray[np.float64],
-) -> NDArray[np.float64]:
+def gamma_noise(segment: Segment, q: NDArray[np.float64]) -> NDArray[np.float64]:
     """The round-off level of each multiplier intercept ``gamma``.
 
     ``gamma = Sigma r_alpha + C^T nu_alpha - q`` is a sum of terms that can cancel:
@@ -132,18 +127,14 @@ def gamma_noise(
     are not the residue of a cancellation (issue #954).
 
     Args:
-        segment: The critical-line segment.
-        a: The equality rows ``A``.
-        g: The inequality rows ``G``.
-        covariance: The covariance backend.
+        segment: The critical-line segment; its ``rows`` are ``[A ; G_S]`` and its
+            ``sigma_alpha`` is ``Sigma r_alpha``.
         q: The linear term.
 
     Returns:
         The round-off level of each intercept.
     """
-    rows = np.vstack([a, g[segment.active_ineq]])
     nu = np.concatenate([segment.nu_alpha, segment.eta_alpha[segment.active_ineq]])
-    sigma_w = np.asarray(covariance.matvec(segment.r_alpha), dtype=np.float64)
-    terms = np.abs(sigma_w) + np.abs(rows.T @ nu) + np.abs(q)
-    noise: NDArray[np.float64] = _GAMMA_NOISE_ULPS * q.shape[0] * float(np.finfo(np.float64).eps) * terms
+    terms = np.abs(segment.sigma_alpha) + np.abs(segment.rows.T @ nu) + np.abs(q)
+    noise: NDArray[np.float64] = _GAMMA_NOISE_ULPS * q.shape[0] * _EPS * terms
     return noise

@@ -20,6 +20,8 @@ from ._lp import linprog
 from .errors import DegenerateProblemError, FeasibilityError
 from .operators import RCOND_FLOOR, QuadraticForm
 
+_SQRT_EPS = float(np.sqrt(np.finfo(np.float64).eps))
+
 
 def check_feasible(
     weights: NDArray[np.float64],
@@ -54,12 +56,15 @@ def check_feasible(
         FeasibilityError: Naming the first violated constraint. A turning point
             that fails here after projection signals a numerical failure.
     """
+    # np.allclose(a @ weights, b, atol=1e-7) spelled out: the same test for finite values
+    # (a non-finite residual fails both), at a third of the cost, as this runs every step.
+    equality = bool((np.abs(a @ weights - b) <= 1e-7 + 1e-5 * np.abs(b)).all())
     # (constraint holds?, message if it does not).
     checks: tuple[tuple[bool, str], ...] = (
-        (bool(np.all(weights >= (lower - tol))), "Weights below lower bounds"),  # pragma: no mutate
-        (bool(np.all(weights <= (upper + tol))), "Weights above upper bounds"),  # pragma: no mutate
-        (bool(np.allclose(a @ weights, b, atol=1e-7)), "Weights violate the equality constraint A w = b"),
-        (bool(np.all(g @ weights <= h + tol)), "Weights violate the inequality constraint G w <= h"),
+        (bool((weights >= (lower - tol)).all()), "Weights below lower bounds"),  # pragma: no mutate
+        (bool((weights <= (upper + tol)).all()), "Weights above upper bounds"),  # pragma: no mutate
+        (equality, "Weights violate the equality constraint A w = b"),
+        (not g.shape[0] or bool((g @ weights <= h + tol).all()), "Weights violate the inequality constraint G w <= h"),
         (
             leverage is None or bool(np.abs(weights).sum() <= leverage + tol),
             "Weights violate the leverage constraint ||w||_1 <= leverage",
@@ -234,12 +239,12 @@ def check_held_bounds(
         DegenerateProblemError: If the point at ``lamb`` is not optimal.
     """
     multiplier = segment.gamma + lamb * segment.delta
-    scale = max(cov_scale, lamb * mu_scale, float(np.max(np.abs(segment.gamma), initial=0.0)))
-    floor = float(np.sqrt(np.finfo(np.float64).eps)) * scale
+    scale = max(cov_scale, lamb * mu_scale, float(np.abs(segment.gamma).max(initial=0.0)))
+    floor = _SQRT_EPS * scale
     wrong = (segment.at_lower & (multiplier < -floor)) | (segment.at_upper & (multiplier > floor))
     if event >= 0:
         wrong[event] = False
-    if not np.any(wrong):
+    if not wrong.any():
         return
     weights = segment.r_alpha + lamb * segment.r_beta
     eta = (segment.eta_alpha + lamb * segment.eta_beta)[segment.active_ineq]

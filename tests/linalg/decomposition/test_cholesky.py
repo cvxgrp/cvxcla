@@ -179,6 +179,25 @@ def test_cholesky_solve_propagates_nan_rhs(monkeypatch: pytest.MonkeyPatch, have
     assert np.all(np.isnan(module.cholesky_solve(matrix, np.array([np.nan, 1.0]))))
 
 
+def test_cholesky_solve_rejects_a_non_finite_matrix() -> None:
+    """A NaN or inf in the matrix fails loudly on the SciPy path, as scipy.linalg.cho_factor did."""
+    for bad in (np.nan, np.inf):
+        with pytest.raises(ValueError, match="infs or NaNs"):
+            cholesky_solve(np.array([[4.0, bad], [bad, 5.0]]), np.ones(2))
+
+
+def test_cholesky_solve_matches_cho_factor_bit_for_bit() -> None:
+    """The direct LAPACK calls give the same bits as scipy.linalg.cho_factor / cho_solve."""
+    from scipy.linalg import cho_factor, cho_solve
+
+    rng = np.random.default_rng(7)
+    a = rng.standard_normal((9, 9))
+    matrix = a @ a.T + np.eye(9)
+    rhs = rng.standard_normal((9, 3))
+    assert np.array_equal(cholesky_solve(matrix, rhs), cho_solve(cho_factor(matrix), rhs))
+    assert np.array_equal(cholesky_solve(matrix, rhs[:, 0]), cho_solve(cho_factor(matrix), rhs[:, 0]))
+
+
 @pytest.mark.parametrize("have_scipy", [True, False])
 @pytest.mark.parametrize("rhs_shape", [(0,), (0, 2)])
 def test_cholesky_solve_empty_system(
