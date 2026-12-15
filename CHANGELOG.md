@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [3.1.1] - 2026-12-15
+
+### Bug Fixes
+- Certify a trace's points block by block, so the closing check stays O(n) in memory (#1062)
+
 ## [3.1.0] - 2026-12-15
 
 ### Bug Fixes
