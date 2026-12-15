@@ -41,7 +41,7 @@ Repository = "https://github.com/cvxgrp/cvxcla"
 
 [dependency-groups]
 dev = [
-    "marimo==0.26.0",
+    "marimo==0.26.1",
     "pandas==3.1.2",
     # Portfolio analytics for the marimo notebooks: turns a frontier portfolio's
     # realised return series into stats and plots. Never imported from src/,
