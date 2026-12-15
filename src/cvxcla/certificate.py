@@ -27,9 +27,9 @@ multipliers undetermined.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import islice, pairwise
 
 import numpy as np
 from numpy.typing import NDArray
@@ -188,9 +188,11 @@ def _vertex_multipliers(
 
 
 # Points are certified in blocks: one operator product per block, and each ``n x points``
-# array of a block (and its stacked multiplier SVD) holds about this many entries, ~2 MB.
-# Larger blocks are no faster and cost memory: at n = 2000, 4M entries peak at ~350 MiB.
-_BLOCK_ENTRIES = 250_000  # pragma: no mutate
+# array of a block (and its stacked multiplier SVD) holds about this many entries, so a
+# block peaks at about 2 MiB whatever n is. Larger blocks are barely faster and cost
+# memory: 250k entries peak at ~21 MiB, more than ten times the working memory of a factor
+# trace at n = 2560, for 5% less time; 4M entries at n = 2000 peak at ~350 MiB.
+_BLOCK_ENTRIES = 25_000  # pragma: no mutate
 
 
 def _block(
@@ -302,14 +304,19 @@ def _block(
 
 
 def _fold(
-    points: list[tuple[float, NDArray[np.float64]]],
+    points: Iterable[tuple[float, NDArray[np.float64]]],
     certify_block: Callable[[NDArray[np.float64], NDArray[np.float64]], list[PointResiduals]],
     width: int,
 ) -> KKTResiduals:
-    """Certify ``points`` in blocks of ``width`` columns and fold their residuals together."""
+    """Certify ``points`` in blocks of ``width`` columns and fold their residuals together.
+
+    The points are drawn one block at a time, so a lazy ``points`` never holds more than a
+    block: a trace of about ``n`` turning points has about ``n`` points of ``n`` weights,
+    which held at once would cost the ``O(n^2)`` memory the structured backends avoid.
+    """
     residuals = KKTResiduals()
-    for start in range(0, len(points), width):
-        chunk = points[start : start + width]
+    stream = iter(points)
+    while chunk := list(islice(stream, width)):
         lams = np.array([lam for lam, _ in chunk])
         weights = np.column_stack([w for _, w in chunk])
         for point in certify_block(weights, lams):
@@ -338,22 +345,20 @@ def trace_points(cla: CLA) -> list[tuple[float, NDArray[np.float64]]]:
     Returns:
         The points, in order of decreasing ``lambda``.
     """
-    return _trace_points(cla, _FRACTIONS)
+    return list(_trace_points(cla, _FRACTIONS))
 
 
-def _trace_points(cla: CLA, fractions: tuple[float, ...]) -> list[tuple[float, NDArray[np.float64]]]:
-    """The points of :func:`trace_points`, with ``fractions`` of every segment as its interior points."""
-    points: list[tuple[float, NDArray[np.float64]]] = []
+def _trace_points(cla: CLA, fractions: tuple[float, ...]) -> Iterator[tuple[float, NDArray[np.float64]]]:
+    """Yield the points of :func:`trace_points`, with ``fractions`` of every segment as its interior points."""
     tps = cla.turning_points
     finite = [tp.lamb for tp in tps if np.isfinite(tp.lamb)]
     for hi, lo in pairwise(tps):
         if not np.isfinite(hi.lamb):
-            points += [(c * finite[0], hi.weights) for c in _ABOVE]
+            yield from ((c * finite[0], hi.weights) for c in _ABOVE)
             continue
         if hi.lamb - lo.lamb <= 1e-12 * max(1.0, abs(hi.lamb)):  # pragma: no mutate
             continue
-        points += [(lo.lamb + f * (hi.lamb - lo.lamb), lo.weights + f * (hi.weights - lo.weights)) for f in fractions]
-    return points
+        yield from ((lo.lamb + f * (hi.lamb - lo.lamb), lo.weights + f * (hi.weights - lo.weights)) for f in fractions)
 
 
 def _as_matvec(covariance: NDArray[np.float64] | QuadraticForm, n: int) -> _MatVec:
@@ -482,7 +487,7 @@ def _legs(
 
 def _certify_leveraged(
     cla: CLA,
-    points: list[tuple[float, NDArray[np.float64]]],
+    points: Iterable[tuple[float, NDArray[np.float64]]],
     matvec: _MatVec,
     q: NDArray[np.float64],
     a: NDArray[np.float64],

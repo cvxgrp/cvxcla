@@ -191,3 +191,32 @@ class TestBlocks:
         res = certify(CLA(**market | bounds))
         assert np.isfinite([res.primal, res.stationarity, res.dual, res.complementarity]).all()
         assert res.holds()
+
+    def test_points_are_drawn_one_block_at_a_time(self, market, monkeypatch):
+        """The check never holds more than a block of points: they are made as the blocks need them."""
+        cla = CLA(**market)
+        width = 3
+        monkeypatch.setattr(certificate, "_width", lambda n, rows: width)
+        made = 0
+        held: list[int] = []
+        done = 0
+
+        def counted(points):
+            nonlocal made
+            for point in points:
+                made += 1
+                yield point
+
+        real_trace_points, real_block = certificate._trace_points, certificate._block
+        monkeypatch.setattr(certificate, "_trace_points", lambda c, f: counted(real_trace_points(c, f)))
+
+        def block(weights, lams, *args):
+            nonlocal done
+            held.append(made - done)  # points made but not yet certified
+            done += lams.size
+            return real_block(weights, lams, *args)
+
+        monkeypatch.setattr(certificate, "_block", block)
+        res = certify(cla)
+        assert res.points == made > width
+        assert max(held) <= width
