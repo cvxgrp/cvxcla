@@ -100,3 +100,20 @@ def test_every_thread_has_its_own_solver():
     thread.join()
     assert theirs[0] is not mine
     assert _lp._solver() is mine
+
+
+def test_a_tighter_feasibility_tolerance_is_honoured():
+    """At 1e-10, HiGHS's tightest tolerance, the solution violates no row by more than that."""
+    rng = np.random.default_rng(5)
+    a = np.hstack([rng.standard_normal((15, 2)), np.ones((15, 1))])
+    b = 1e-6 * rng.standard_normal(15)  # data far below the default tolerance of 1e-7
+    problem = {"c": [0.0, 0.0, -1.0], "A_ub": a, "b_ub": b, "bounds": [(None, None)] * 2 + [(None, 1.0)]}
+    tight = linprog(**problem, feasibility_tolerance=1e-10)
+    assert tight.status == 0
+    assert np.max(a @ tight.x - b) <= 1e-10
+    # The solver is reused across solves: the next one is back at HiGHS's default.
+    assert linprog(**problem).status == 0
+    from cvxcla import _lp
+
+    for option in ("primal_feasibility_tolerance", "dual_feasibility_tolerance"):
+        assert _lp._solver().getOptionValue(option)[1] == _lp.FEASIBILITY_TOLERANCE

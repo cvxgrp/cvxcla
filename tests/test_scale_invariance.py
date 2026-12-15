@@ -16,6 +16,7 @@ import pytest
 
 from cvxcla import CLA
 from cvxcla._events import event_ratios, ineq_event_ratios, roundoff_events_at_zero
+from cvxcla.certificate import certify
 from cvxcla.pathtracer import select_next_event
 
 SCALES = [1e-6, 1e-3, 1.0, 1e3, 1e6]
@@ -54,6 +55,23 @@ def test_turning_points_invariant_under_rescaling(reference, c, s):
     np.testing.assert_allclose(scaled_weights, weights, atol=1e-10)
     finite = np.isfinite(lambdas) & (lambdas > 0)
     np.testing.assert_allclose(scaled_lambdas[finite] * c / s, lambdas[finite], rtol=1e-9)
+
+
+@pytest.mark.parametrize("c", SCALES)
+@pytest.mark.parametrize("s", SCALES)
+def test_the_certificate_is_invariant_under_rescaling(c, s):
+    """A correct frontier passes the certificate at its default threshold in any units.
+
+    The multipliers at a vertex come from a small linear program whose offsets and
+    solution are of the size of the covariance. Solved in absolute units, HiGHS's
+    1e-7 feasibility tolerance let an answer off by 4e-8 claim a margin of 4e-8 where
+    the best is exactly 0 (an event fires at the first lambda), so at ``s = 1e-6``
+    the certificate failed a correct frontier with a dual residual of 4.1e-8.
+    """
+    mean, cov, bounds = _factor_problem()
+    residuals = certify(CLA(mean=c * mean, covariance=s * cov, **bounds))
+    assert residuals.vertices > 0  # the vertex program is exercised
+    assert residuals.holds(), residuals
 
 
 def test_lambda_scale_is_homogeneous(reference):

@@ -37,6 +37,9 @@ _MESSAGE = {
 
 Bound = tuple[float | None, float | None]
 
+FEASIBILITY_TOLERANCE = 1e-7
+"""HiGHS's default primal and dual feasibility tolerance, set on every solve unless overridden."""
+
 # One solver per thread, cleared before every solve: building a Highs object costs about a
 # quarter of a small solve, and a shared one is not safe across threads.
 _SOLVERS = threading.local()
@@ -101,6 +104,7 @@ def linprog(
     A_eq: ArrayLike | None = None,  # noqa: N803
     b_eq: ArrayLike | None = None,
     bounds: Bound | Sequence[Bound] = (0.0, None),
+    feasibility_tolerance: float = FEASIBILITY_TOLERANCE,
 ) -> LPResult:
     """Minimise ``c^T x`` over ``A_ub x <= b_ub``, ``A_eq x = b_eq`` and ``bounds`` with HiGHS.
 
@@ -112,6 +116,8 @@ def linprog(
         b_eq: Equality right-hand side (length ``m``), or ``None``.
         bounds: One ``(lower, upper)`` pair for every variable, or one pair each;
             ``None`` is unbounded. Defaults to ``x >= 0``, as in ``linprog``.
+        feasibility_tolerance: HiGHS's primal and dual feasibility tolerance, absolute in
+            the units of the program; HiGHS accepts values down to ``1e-10``.
 
     Returns:
         The solution, in the form of ``scipy.optimize.linprog``'s result.
@@ -137,6 +143,8 @@ def linprog(
     lp.a_matrix_.value_ = matrix[rows, cols]
 
     h = _solver()
+    h.setOptionValue("primal_feasibility_tolerance", feasibility_tolerance)
+    h.setOptionValue("dual_feasibility_tolerance", feasibility_tolerance)
     h.passModel(lp)
     h.run()
     model_status = h.getModelStatus()
