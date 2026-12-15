@@ -62,3 +62,15 @@ def test_default_bounds_are_nonnegative():
     res = linprog(np.array([1.0, 2.0]), A_eq=np.ones((1, 2)), b_eq=np.ones(1))
     np.testing.assert_allclose(res.x, [1.0, 0.0])
     assert res.ineqlin.marginals.shape == (0,)
+
+
+def test_a_tighter_feasibility_tolerance_is_honoured():
+    """At 1e-10, HiGHS's tightest tolerance, the solution violates no row by more than that."""
+    rng = np.random.default_rng(5)
+    a = np.hstack([rng.standard_normal((15, 2)), np.ones((15, 1))])
+    b = 1e-6 * rng.standard_normal(15)  # data far below the default tolerance of 1e-7
+    problem = {"c": [0.0, 0.0, -1.0], "A_ub": a, "b_ub": b, "bounds": [(None, None)] * 2 + [(None, 1.0)]}
+    tight = linprog(**problem, feasibility_tolerance=1e-10)
+    assert tight.status == 0
+    assert np.max(a @ tight.x - b) <= 1e-10
+    assert linprog(**problem).status == 0  # and at the default tolerance

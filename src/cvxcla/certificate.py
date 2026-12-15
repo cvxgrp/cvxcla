@@ -53,6 +53,7 @@ OPTIMALITY_THRESHOLD = 1e-6  # pragma: no mutate
 Looser than :data:`PASS_THRESHOLD`: on an ill-conditioned covariance (eigenvalues near
 ``1e-9``) round-off alone leaves residuals up to a few ``1e-7`` on correct frontiers, while
 a trace that has left the frontier shows ``1e-4`` and more."""
+_LP_TOLERANCE = 1e-10  # HiGHS's smallest feasibility tolerance, for the vertex program (see _vertex_multipliers)
 _ABOVE = (1.0, 2.0, 4.0)  # multiples of the first finite lambda at which the start is tested (see trace_points)
 
 _MatVec = Callable[[NDArray[np.float64]], NDArray[np.float64]]
@@ -174,16 +175,24 @@ def _vertex_multipliers(
     slope = np.vstack([sign[:, None] * (rows[:, blocked].T @ basis), basis[m:]])
     q = basis.shape[1]
     z = np.zeros(q)
-    if q and len(offset):
-        # maximise t subject to offset + slope z >= t, with t at most the scale
+    # The program is solved in units of its own offsets, z = size z' and t = size t', at
+    # HiGHS's tightest feasibility tolerance: a margin it reports can then be wrong by at
+    # most 1e-10 of the offsets, far below PASS_THRESHOLD. In absolute units its default
+    # 1e-7 was the size of the data itself on a covariance of scale 1e-6: an answer off by
+    # 4e-8 claimed a margin of 4e-8 where the best is 0, a false dual failure. With all
+    # offsets zero, z = 0 already gives every margin zero.
+    size = float(np.max(np.abs(offset), initial=0.0))
+    if q and size > 0:
+        # maximise t' subject to offset / size + slope z' >= t', with t' at most scale / size
         lp = linprog(
             c=np.r_[np.zeros(q), -1.0],
             A_ub=np.hstack([-slope, np.ones((len(offset), 1))]),
-            b_ub=offset,
-            bounds=[(None, None)] * q + [(None, scale)],
+            b_ub=offset / size,
+            bounds=[(None, None)] * q + [(None, scale / size)],
+            feasibility_tolerance=_LP_TOLERANCE,
         )
         if lp.status == 0:
-            z = np.asarray(lp.x[:q], dtype=np.float64)
+            z = size * np.asarray(lp.x[:q], dtype=np.float64)
     return base + basis @ z
 
 
