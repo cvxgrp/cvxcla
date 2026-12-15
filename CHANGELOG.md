@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [3.1.2] - 2026-12-15
+
+### Bug Fixes
+- Solve the certificate's vertex program in its own units, at a tight tolerance (#1068)
+
+### Performance
+- Cut the per-step Python overhead of the turning-point loop (#1065) (#1066)
+- Speed up the closing optimality check (#1067)
+
+### Maintenance
+- Chore(deps-dev)(deps-dev): bump the python-dependencies group with 2 updates (#1064)
+
 ## [3.1.1] - 2026-12-15
 
 ### Bug Fixes
