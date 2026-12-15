@@ -79,7 +79,8 @@ class DenseOperator(SymmetricOperator):
     def solve_free(self, free: object, rhs: Vector | Matrix) -> Vector | Matrix:
         """Solve the free block by Cholesky (LU fallback via :func:`cholesky_solve`)."""
         free = as_index(free)
-        return cholesky_solve(self._a[np.ix_(free, free)], rhs)
+        # A[free[:, None], free] is A[np.ix_(free, free)] without building the index pair.
+        return cholesky_solve(self._a[free[:, None], free], rhs)
 
     def rcond_free(self, free: object) -> float:
         """Reciprocal condition number of the free block from its symmetric eigenvalues."""

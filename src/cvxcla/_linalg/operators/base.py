@@ -25,10 +25,12 @@ def as_index(indices: object) -> np.ndarray:
     arr = np.asarray(indices)
     if arr.ndim != 1:
         raise ValueError(_INDEX_NDIM_MESSAGE)
-    if arr.dtype == np.bool_ or not np.issubdtype(arr.dtype, np.integer):
+    if arr.dtype != np.intp and (arr.dtype == np.bool_ or not np.issubdtype(arr.dtype, np.integer)):
         raise ValueError(_INDEX_NDIM_MESSAGE)
     idx = arr.astype(np.intp, copy=False)
-    if np.unique(idx).size != idx.size:
+    # A strictly increasing set (what np.flatnonzero gives) has no duplicates; only
+    # another order needs the sort in np.unique.
+    if not (idx[1:] > idx[:-1]).all() and np.unique(idx).size != idx.size:
         raise ValueError(_INDEX_DUPLICATE_MESSAGE)
     return idx
 
