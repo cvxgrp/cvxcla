@@ -34,6 +34,7 @@ from itertools import islice, pairwise
 import numpy as np
 from numpy.typing import NDArray
 
+from ._kkt import bound_masks
 from ._lp import linprog
 from .cla import CLA
 from .operators import QuadraticForm
@@ -172,7 +173,7 @@ def _vertex_multipliers(
         basis = _null_space(rows[:, free].T)
     else:
         base, basis = np.zeros(k), np.eye(k)
-    blocked = at_lower | at_upper
+    blocked = at_lower ^ at_upper  # held with a sign to keep: a pinned asset is on both bounds
     sign = np.where(at_lower, 1.0, -1.0)[blocked]  # the sign the bound multiplier needs
     offset = np.concatenate([sign * (grad + rows.T @ base)[blocked], base[m:]])
     slope = np.vstack([sign[:, None] * (rows[:, blocked].T @ basis), basis[m:]])
@@ -235,8 +236,7 @@ def _block(
     :meth:`KKTResiduals.including` would fold them one at a time (a NaN residual is
     skipped, as there), without building a :class:`PointResiduals` per point.
     """
-    at_lower = np.abs(weights - lower[:, None]) <= tol
-    at_upper = (np.abs(weights - upper[:, None]) <= tol) & ~at_lower
+    at_upper, at_lower = bound_masks(weights, lower[:, None], upper[:, None], tol)
     free = ~(at_lower | at_upper)
     slack = g @ weights - h[:, None]
     active = np.abs(slack) <= tol
@@ -278,8 +278,9 @@ def _block(
         )
 
     full = grad + rows.T @ mult  # gradient of the Lagrangian without the bound terms
-    nu_lower = np.where(at_lower, full, 0.0)  # multiplier of l <= w: must be >= 0
-    nu_upper = np.where(at_upper, -full, 0.0)  # multiplier of w <= u: must be >= 0
+    # A pinned asset (on both bounds) takes any multiplier: neither is tested.
+    nu_lower = np.where(at_lower & ~at_upper, full, 0.0)  # multiplier of l <= w: must be >= 0
+    nu_upper = np.where(at_upper & ~at_lower, -full, 0.0)  # multiplier of w <= u: must be >= 0
     eta = np.where(active, mult[m:], 0.0)  # multipliers of the active inequality rows: >= 0
 
     primal = np.maximum.reduce(

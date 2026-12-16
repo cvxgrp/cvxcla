@@ -34,7 +34,8 @@ def tied_start(segment: Segment, lam_scale: float, mu_scale: float) -> bool:
     root = float(np.sqrt(np.finfo(np.float64).eps))
     floor = root * max(lam_scale * mu_scale, float(np.max(np.abs(segment.gamma), initial=0.0)))
     tied = np.abs(segment.delta) <= root * mu_scale
-    wrong = (segment.at_lower & (segment.gamma < -floor)) | (segment.at_upper & (segment.gamma > floor))
+    on_lower, on_upper = segment.at_lower & ~segment.at_upper, segment.at_upper & ~segment.at_lower  # pinned: both
+    wrong = (on_lower & (segment.gamma < -floor)) | (on_upper & (segment.gamma > floor))
     return bool(np.any(tied & wrong))
 
 

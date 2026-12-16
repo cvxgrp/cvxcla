@@ -79,8 +79,9 @@ def event_ratios(
     # data — so those boundary comparisons are marked no-mutate.
     beta_down = free_in & (r_beta < -beta_eps)  # pragma: no mutate
     beta_up = free_in & (r_beta > +beta_eps)  # pragma: no mutate
-    delta_down = at_upper & (delta < -delta_eps)  # pragma: no mutate
-    delta_up = at_lower & (delta > +delta_eps)  # pragma: no mutate
+    # A pinned asset (on both bounds, lower == upper) never leaves its bound.
+    delta_down = at_upper & ~at_lower & (delta < -delta_eps)  # pragma: no mutate
+    delta_up = at_lower & ~at_upper & (delta > +delta_eps)  # pragma: no mutate
 
     # Columns 0,1 are "moves to a bound" (free->blocked) and 2,3 are
     # "leaves a bound" (blocked->free); the next-free update only tests
