@@ -54,7 +54,9 @@ OPTIMALITY_THRESHOLD = 1e-6  # pragma: no mutate
 Looser than :data:`PASS_THRESHOLD`: on an ill-conditioned covariance (eigenvalues near
 ``1e-9``) round-off alone leaves residuals up to a few ``1e-7`` on correct frontiers, while
 a trace that has left the frontier shows ``1e-4`` and more."""
-_LP_TOLERANCE = 1e-10  # HiGHS's smallest feasibility tolerance, for the vertex program (see _vertex_multipliers)
+# Feasibility tolerances of the vertex program, tightest first (see _vertex_multipliers).
+# 1e-10 is HiGHS's smallest; the others are tried where HiGHS fails at the tighter ones.
+_LP_TOLERANCES = (1e-10, 1e-9, 1e-8, 1e-7)
 _ABOVE = (1.0, 2.0, 4.0)  # multiples of the first finite lambda at which the start is tested (see trace_points)
 # The ends of that range, all :func:`check_optimal` tests: the lambda at which a fixed point is
 # optimal form an interval (see trace_points), so the start optimal at both is optimal between.
@@ -185,18 +187,35 @@ def _vertex_multipliers(
     # 1e-7 was the size of the data itself on a covariance of scale 1e-6: an answer off by
     # 4e-8 claimed a margin of 4e-8 where the best is 0, a false dual failure. With all
     # offsets zero, z = 0 already gives every margin zero.
+    #
+    # HiGHS does not always manage that tolerance: on dependent rows (#1071) it can call the
+    # program unbounded, though it is feasible (t' free below) and bounded (t' capped, and
+    # the only cost), or report as optimal a z' of size 1e11 that violates its rows by 80.
+    # So the margin a solution reaches is measured, not taken from HiGHS: a solution that
+    # reaches the margin it claims, to its tolerance, is taken; otherwise the next, looser
+    # tolerance is tried, and the best margin found is kept. z = 0, the minimum-norm
+    # multipliers, is the start, so the program can only improve on it.
     size = float(np.max(np.abs(offset), initial=0.0))
     if q and size > 0:
-        # maximise t' subject to offset / size + slope z' >= t', with t' at most scale / size
-        lp = linprog(
-            c=np.r_[np.zeros(q), -1.0],
-            A_ub=np.hstack([-slope, np.ones((len(offset), 1))]),
-            b_ub=offset / size,
-            bounds=[(None, None)] * q + [(None, scale / size)],
-            feasibility_tolerance=_LP_TOLERANCE,
-        )
-        if lp.status == 0:
-            z = size * np.asarray(lp.x[:q], dtype=np.float64)
+        scaled = offset / size
+        best = float(np.min(scaled))
+        for tolerance in _LP_TOLERANCES:
+            # maximise t' subject to offset / size + slope z' >= t', with t' at most scale / size
+            lp = linprog(
+                c=np.r_[np.zeros(q), -1.0],
+                A_ub=np.hstack([-slope, np.ones((len(offset), 1))]),
+                b_ub=scaled,
+                bounds=[(None, None)] * q + [(None, scale / size)],
+                feasibility_tolerance=tolerance,
+            )
+            if lp.status != 0:
+                continue
+            candidate = np.asarray(lp.x[:q], dtype=np.float64)
+            reached = float(np.min(scaled + slope @ candidate))
+            if reached > best:
+                best, z = reached, size * candidate
+            if reached >= lp.x[q] - 10 * tolerance:  # pragma: no mutate
+                break
     return base + basis @ z
 
 
