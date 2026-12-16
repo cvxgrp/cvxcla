@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [3.1.3] - 2026-12-16
+
+### Bug Fixes
+- Measure the vertex program's margin and retry looser tolerances (#1071) (#1072)
+- Hold a weight in a box narrower than tol on its nearer bound (#1070) (#1073)
+
+### Maintenance
+- Release from release.yml on the tag, and drop rhiza_release.yml (#1074)
+
 ## [3.1.2] - 2026-12-15
 
 ### Bug Fixes
