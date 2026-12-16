@@ -21,6 +21,30 @@ from .operators import RCOND_FLOOR, QuadraticForm, bordered_solve, cross
 from .types import TurningPoint
 
 
+def bound_masks(
+    weights: NDArray[np.float64], lower: NDArray[np.float64], upper: NDArray[np.float64], tol: float
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """Which weights sit on their upper and which on their lower bound, to ``tol``.
+
+    A weight within ``tol`` of both bounds (a box narrower than the tolerance) sits on the
+    nearer one, the lower on a tie: letting the lower bound always win read a weight held
+    at the upper end of a box of width ``5e-6`` as held at its lower end, and the sign its
+    multiplier needs as the wrong one (#1070). A weight whose bounds coincide is on both:
+    it is pinned, and its multiplier may take either sign. ``lower``, ``upper`` and
+    ``weights`` broadcast against each other.
+
+    Returns:
+        ``(at_upper, at_lower)``.
+    """
+    to_lower = np.abs(weights - lower)
+    to_upper = np.abs(upper - weights)
+    near_lower = to_lower <= tol  # pragma: no mutate
+    near_upper = to_upper <= tol  # pragma: no mutate
+    at_lower = near_lower & ((to_lower <= to_upper) | ~near_upper)
+    at_upper = (near_upper & ~at_lower) | (near_lower & (upper <= lower))
+    return at_upper, at_lower
+
+
 def active_set(
     free: NDArray[np.bool_],
     weights: NDArray[np.float64],
@@ -34,7 +58,9 @@ def active_set(
     A blocked asset sitting (to tolerance) on a bound is held fixed there and
     excluded from the reduced KKT solve; every other asset is *in*. Returns the
     upper-bound mask, the lower-bound mask, the in-set mask, and the full-length
-    vector of weights fixed at their bounds.
+    vector of weights fixed at their bounds. The bound is the one :func:`bound_masks`
+    assigns: the nearer one in a box narrower than ``tol``, and both for a pinned asset
+    (``lower == upper``), whose multiplier has no sign to keep.
 
     Args:
         free: Boolean mask of the assets free at the turning point.
@@ -58,12 +84,12 @@ def active_set(
         raise NumericalError(msg)
 
     blocked = ~free
-    at_upper = blocked & (np.abs(weights - upper) <= tol)  # pragma: no mutate
-    at_lower = blocked & (np.abs(weights - lower) <= tol)  # pragma: no mutate
+    at_upper, at_lower = bound_masks(weights, lower, upper, tol)
+    at_upper &= blocked
+    at_lower &= blocked
     free_in = ~(at_upper | at_lower)
 
-    # Zero, then the upper bound where held there, then the lower bound (which wins
-    # where both are held, a box narrower than the tolerance).
+    # Zero, then the bound the asset is held on (a pinned asset's bounds coincide).
     fixed_weights = np.where(at_lower, lower, np.where(at_upper, upper, 0.0))
     return at_upper, at_lower, free_in, fixed_weights
 

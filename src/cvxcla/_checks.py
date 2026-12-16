@@ -15,7 +15,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
-from ._kkt import Segment
+from ._kkt import Segment, bound_masks
 from ._lp import linprog
 from .errors import DegenerateProblemError, FeasibilityError
 from .operators import RCOND_FLOOR, QuadraticForm
@@ -241,7 +241,9 @@ def check_held_bounds(
     multiplier = segment.gamma + lamb * segment.delta
     scale = max(cov_scale, lamb * mu_scale, float(np.abs(segment.gamma).max(initial=0.0)))
     floor = _SQRT_EPS * scale
-    wrong = (segment.at_lower & (multiplier < -floor)) | (segment.at_upper & (multiplier > floor))
+    # A pinned asset (on both bounds) has no sign to keep.
+    on_lower, on_upper = segment.at_lower & ~segment.at_upper, segment.at_upper & ~segment.at_lower
+    wrong = (on_lower & (multiplier < -floor)) | (on_upper & (multiplier > floor))
     if event >= 0:
         wrong[event] = False
     if not wrong.any():
@@ -296,13 +298,13 @@ def _certified(
     Returns:
         ``True`` when the point is optimal.
     """
-    on_lower = weights <= lower + tol
-    on_upper = weights >= upper - tol
+    on_upper, on_lower = bound_masks(weights, lower, upper, tol)
     m = np.where(free, 0.0, multiplier)
     interior = free & ~on_lower & ~on_upper
-    # m + C^T dy >= -floor on a lower bound, <= floor on an upper one, |.| <= floor inside.
-    up = on_lower | interior
-    down = on_upper | interior
+    # m + C^T dy >= -floor on a lower bound, <= floor on an upper one, |.| <= floor inside;
+    # unconstrained on a pinned asset, which is on both.
+    up = (on_lower & ~on_upper) | interior
+    down = (on_upper & ~on_lower) | interior
     k = rows.shape[0]
     p = eta.shape[0]
     a_ub = np.vstack([-rows.T[up], rows.T[down], -np.eye(k)[k - p :]])
