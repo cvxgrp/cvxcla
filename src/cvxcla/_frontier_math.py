@@ -37,7 +37,7 @@ def variance_coefficients(
 
 def segment_max_sharpe(
     mean: NDArray[np.float64], covariance: Covariance, w0: NDArray[np.float64], w1: NDArray[np.float64]
-) -> tuple[float, NDArray[np.float64]]:
+) -> tuple[float, float]:
     """Closed-form maximum Sharpe ratio on the affine segment between two points.
 
     Parametrise the segment as ``w(t) = (1 - t) w0 + t w1`` for ``t`` in
@@ -60,8 +60,8 @@ def segment_max_sharpe(
         w1: Weights at the ``t = 1`` end of the segment.
 
     Returns:
-        Tuple of the maximal Sharpe ratio on the segment and its weights; the
-        ratio is NaN if the variance vanishes at every candidate.
+        Tuple of the maximal Sharpe ratio on the segment and its position ``t``;
+        the ratio is NaN if the variance vanishes at every candidate.
 
     """
     delta = w1 - w0
@@ -82,13 +82,13 @@ def segment_max_sharpe(
         if 0.0 < t_star < 1.0:
             candidates.append(t_star)
 
-    best: tuple[float, NDArray[np.float64]] = (np.nan, w0)
+    best: tuple[float, float] = (np.nan, 0.0)
     for t in candidates:
         variance = c0 + c1 * t + c2 * t * t
         if variance > 0.0:
             sharpe = (a0 + a1 * t) / np.sqrt(variance)
             if np.isnan(best[0]) or sharpe > best[0]:
-                best = (float(sharpe), w0 + t * delta)
+                best = (float(sharpe), float(t))
     return best
 
 
@@ -113,21 +113,26 @@ def between(w0: NDArray[np.float64], w1: NDArray[np.float64], t: float) -> NDArr
     return np.asarray((1.0 - t) * w0 + t * w1)
 
 
-def maximum_sharpe(
+def locate_max_sharpe(
     mean: NDArray[np.float64], covariance: Covariance, weights: NDArray[np.float64], sharpe: NDArray[np.float64]
-) -> tuple[float, NDArray[np.float64]]:
-    """Return the largest Sharpe ratio over the points and segments, and its weights.
+) -> tuple[int, float]:
+    """Locate the largest Sharpe ratio over the points and segments (see :attr:`cvxcla.types.Frontier.max_sharpe`).
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
 
     Raises:
         ValueError: If no point of the frontier has positive variance.
     """
-    points = [(float(ratio), w) for ratio, w in zip(sharpe, weights, strict=True)]
+    points = [(float(ratio), i, 0.0) for i, ratio in enumerate(sharpe)]
     segments = [segment_max_sharpe(mean, covariance, w0, w1) for w0, w1 in itertools.pairwise(weights)]
-    candidates = [(ratio, w) for ratio, w in points + segments if not np.isnan(ratio)]
+    candidates = points + [(ratio, i, t) for i, (ratio, t) in enumerate(segments)]
+    candidates = [c for c in candidates if not np.isnan(c[0])]
     if not candidates:
         msg = "The Sharpe ratio is undefined: no frontier point has positive variance"
         raise ValueError(msg)
-    return max(candidates, key=lambda item: item[0])
+    _, i, t = max(candidates, key=lambda item: item[0])
+    return i, t
 
 
 def locate_return(returns: NDArray[np.float64], target: float) -> tuple[int, float]:
@@ -202,16 +207,20 @@ def locate_lambda(lambdas: NDArray[np.float64], lamb: float) -> tuple[int, float
     return i - 1, float((hi - lamb) / (hi - lo))
 
 
-def minimum_variance(
+def locate_min_variance(
     covariance: Covariance, weights: NDArray[np.float64], variance: NDArray[np.float64]
-) -> tuple[float, NDArray[np.float64]]:
-    """Return the smallest variance over the points and segments, and its weights."""
+) -> tuple[int, float]:
+    """Locate the smallest variance over the points and segments (see :attr:`cvxcla.types.Frontier.min_variance`).
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
+    """
     k = int(np.argmin(variance))
-    best: tuple[float, NDArray[np.float64]] = (float(variance[k]), np.asarray(weights[k]))
-    for w0, w1 in itertools.pairwise(weights):
+    lowest, best = float(variance[k]), (k, 0.0)
+    for i, (w0, w1) in enumerate(itertools.pairwise(weights)):
         c0, c1, c2 = variance_coefficients(covariance, w0, w1)
         if c2 > 0.0:
             t = -c1 / (2.0 * c2)
-            if 0.0 < t < 1.0 and c0 + c1 * t + c2 * t * t < best[0]:
-                best = (c0 + c1 * t + c2 * t * t, between(w0, w1, t))
+            if 0.0 < t < 1.0 and c0 + c1 * t + c2 * t * t < lowest:
+                lowest, best = c0 + c1 * t + c2 * t * t, (i, float(t))
     return best

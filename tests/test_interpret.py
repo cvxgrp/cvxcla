@@ -201,7 +201,7 @@ class TestAtTarget:
         """The portfolio has the target volatility, from the minimum to the maximum."""
         for cla in (small, sector):
             frontier = cla.frontier
-            lo, hi = np.sqrt(frontier.min_variance[0]), frontier.volatility.max()
+            lo, hi = frontier.min_variance.volatility, frontier.volatility.max()
             for target in np.linspace(lo, hi, 7):
                 point = frontier.at_volatility(target)
                 self._check_scored(frontier, point)
@@ -269,12 +269,25 @@ class TestAtTarget:
             mult, *_ = np.linalg.lstsq(rows.T, -grad, rcond=None)
             assert np.allclose(grad + rows.T @ mult, 0.0, atol=1e-10)
 
+    def test_optima_are_scored_points(self, small, sector):
+        """max_sharpe and min_variance return frontier points, with lambda, at the optimum."""
+        for cla in (small, sector):
+            frontier = cla.frontier
+            best, low = frontier.max_sharpe, frontier.min_variance
+            self._check_scored(frontier, best)
+            self._check_scored(frontier, low)
+            assert best.sharpe_ratio >= np.nanmax(frontier.sharpe_ratio) - 1e-12
+            assert low.lamb == pytest.approx(0.0, abs=1e-12)
+            np.testing.assert_allclose(frontier.at_lambda(best.lamb).weights, best.weights, atol=1e-10)
+
     def test_min_variance(self, small, two_points):
         """On a traced frontier the minimum is its end; on a segment it can be interior."""
-        variance, weights = small.frontier.min_variance
+        best = small.frontier.min_variance
+        variance, weights = best.variance, best.weights
         assert np.isclose(variance, small.frontier.variance[-1])
         np.testing.assert_allclose(weights, small.frontier.weights[-1])
-        variance, weights = two_points.min_variance
+        best = two_points.min_variance
+        variance, weights = best.variance, best.weights
         np.testing.assert_allclose(weights, [0.09 / 0.13, 0.04 / 0.13])
         assert variance < two_points.variance.min()
 

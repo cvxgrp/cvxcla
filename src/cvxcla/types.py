@@ -28,10 +28,10 @@ from ._frontier_math import (
     between,
     covariance_matvec,
     locate_lambda,
+    locate_max_sharpe,
+    locate_min_variance,
     locate_return,
     locate_volatility,
-    maximum_sharpe,
-    minimum_variance,
 )
 from ._frontier_view import frontier_figure, frontier_frame, summary_table
 from ._labels import as_names, changes, labels, number, short_array
@@ -83,6 +83,12 @@ class FrontierPoint:
     def volatility(self) -> float:
         """The volatility (standard deviation) ``sqrt(w^T Sigma w)``."""
         return float(np.sqrt(max(self.variance, 0.0)))
+
+    @property
+    def sharpe_ratio(self) -> float:
+        """The Sharpe ratio ``expected_return / volatility`` (no risk-free rate), NaN at zero volatility."""
+        volatility = self.volatility
+        return self.expected_return / volatility if volatility > 0.0 else np.nan
 
 
 @dataclass(frozen=True)
@@ -318,11 +324,7 @@ class Frontier:
         The ratio is undefined at a zero-variance point (``w = 0`` at the end of a
         dollar-neutral frontier, say) and is NaN there, without a warning.
         """
-        returns = self.returns
-        volatility = self.volatility
-        ratios: np.ndarray = np.full_like(returns, np.nan)
-        np.divide(returns, volatility, out=ratios, where=volatility > 0)
-        return ratios
+        return np.array([point.sharpe_ratio for point in self], dtype=float)
 
     @property
     def volatility(self) -> np.ndarray:
@@ -331,8 +333,8 @@ class Frontier:
         return vol
 
     @property
-    def max_sharpe(self) -> tuple[float, np.ndarray]:
-        """Maximal Sharpe ratio on the frontier.
+    def max_sharpe(self) -> FrontierPoint:
+        """The frontier portfolio with the maximal Sharpe ratio.
 
         The frontier is piecewise affine in the weights, and on each segment the
         Sharpe ratio has a closed-form maximiser (see :func:`cvxcla._frontier_math.segment_max_sharpe`).
@@ -341,7 +343,7 @@ class Frontier:
         where the ratio is undefined, are skipped.
 
         Returns:
-            Tuple of maximal Sharpe ratio and the weights to achieve it
+            The :class:`FrontierPoint` of maximal ``sharpe_ratio``.
 
         Raises:
             ValueError: If no point of the frontier has positive variance.
@@ -361,28 +363,29 @@ class Frontier:
             ...         np.array([1.0, 0.0]),
             ...     ],
             ... )
-            >>> sharpe, weights = frontier.max_sharpe
-            >>> float(np.round(sharpe, 6))
+            >>> best = frontier.max_sharpe
+            >>> float(np.round(best.sharpe_ratio, 6))
             0.833333
-            >>> bool(np.allclose(weights, [0.529412, 0.470588], atol=1e-6))
+            >>> bool(np.allclose(best.weights, [0.529412, 0.470588], atol=1e-6))
             True
 
             The continuous optimum sits *between* two turning points, so it
             beats every discrete point on the frontier -- which is the reason
             this is not simply ``argmax(sharpe_ratio)``:
 
-            >>> bool(sharpe > frontier.sharpe_ratio.max())
+            >>> bool(best.sharpe_ratio > frontier.sharpe_ratio.max())
             True
 
         """
-        sharpe, best = maximum_sharpe(self.mean, self.covariance, self.weights, self.sharpe_ratio)
-        if sharpe <= 0.0:
+        best = self._at(*locate_max_sharpe(self.mean, self.covariance, self.weights, self.sharpe_ratio))
+        if best.sharpe_ratio <= 0.0:
             warnings.warn(
-                f"No frontier portfolio has a positive expected return; the maximum Sharpe ratio is {sharpe:.6g}",
+                "No frontier portfolio has a positive expected return; "
+                f"the maximum Sharpe ratio is {best.sharpe_ratio:.6g}",
                 UserWarning,
                 stacklevel=2,
             )
-        return sharpe, best
+        return best
 
     @property
     def lambdas(self) -> np.ndarray:
@@ -530,7 +533,7 @@ class Frontier:
             True
         """
         self._require_points()
-        lowest = float(np.sqrt(max(self.min_variance[0], 0.0)))
+        lowest = self.min_variance.volatility
         return self._at(*locate_volatility(self.covariance, self.weights, self.volatility, lowest, target))
 
     def at_lambda(self, lamb: float) -> FrontierPoint:
@@ -567,8 +570,8 @@ class Frontier:
         return self._at(*locate_lambda(self.lambdas, lamb), lamb=lamb)
 
     @property
-    def min_variance(self) -> tuple[float, np.ndarray]:
-        """Minimal variance on the frontier, and the weights that achieve it.
+    def min_variance(self) -> FrontierPoint:
+        """The frontier portfolio of minimal variance.
 
         Along each segment the variance is a convex quadratic, minimised in closed
         form; every segment is scanned. On a traced frontier the minimum is at its
@@ -576,7 +579,7 @@ class Frontier:
         elsewhere, which is why the whole frontier is searched.
 
         Returns:
-            Tuple of the minimal variance and the weights to achieve it.
+            The :class:`FrontierPoint` of minimal ``variance``.
 
         Raises:
             ValueError: If the frontier is empty.
@@ -587,12 +590,14 @@ class Frontier:
             >>> mean = np.array([0.10, 0.20, 0.15])
             >>> covariance = np.diag([0.04, 0.09, 0.0625])
             >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
-            >>> variance, weights = frontier.min_variance
-            >>> bool(np.isclose(variance, frontier.variance.min()))
+            >>> point = frontier.min_variance
+            >>> bool(np.isclose(point.variance, frontier.variance.min()))
             True
+            >>> float(point.lamb)
+            0.0
         """
         self._require_points()
-        return minimum_variance(self.covariance, self.weights, self.variance)
+        return self._at(*locate_min_variance(self.covariance, self.weights, self.variance))
 
     def to_polars(self) -> pl.DataFrame:
         """Return the frontier as a ``polars`` DataFrame, one row per point.
