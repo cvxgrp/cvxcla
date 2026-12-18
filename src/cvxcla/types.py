@@ -401,6 +401,11 @@ class Frontier:
             UserWarning: If the maximum is not positive -- no frontier portfolio
                 has a positive expected excess return, so the result is the least
                 negative ratio rather than a meaningful tangency portfolio.
+            UserWarning: Otherwise, if the minimum-variance portfolio has no positive
+                excess return (for a fully invested frontier: ``rf`` is at or above its
+                return). The tangency portfolio then lies on the inefficient half of the
+                frontier, which is not traced, so the result is the best traced
+                portfolio rather than a tangency portfolio.
 
         Examples:
             >>> import numpy as np
@@ -438,6 +443,14 @@ class Frontier:
             warnings.warn(
                 "No frontier portfolio has a positive expected return over the risk-free rate; "
                 f"the maximum Sharpe ratio is {best.sharpe_ratio(rf):.6g}",
+                UserWarning,
+                stacklevel=2,
+            )
+        elif (low := self.min_variance).volatility > 0.0 and low.sharpe_ratio(rf) <= 0.0:
+            warnings.warn(
+                f"The risk-free rate {rf:.6g} is at or above the return of the minimum-variance "
+                f"portfolio ({low.expected_return:.6g}); the tangency portfolio lies off the traced "
+                "efficient frontier, so the result is the best traced portfolio, not a tangency portfolio",
                 UserWarning,
                 stacklevel=2,
             )

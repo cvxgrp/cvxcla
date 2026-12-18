@@ -7,6 +7,7 @@ This module tests the core data structures used in the Critical Line Algorithm:
 """
 
 import itertools
+import warnings
 
 import numpy as np
 import pytest
@@ -541,6 +542,36 @@ class TestRiskFreeRate:
         assert point.sharpe_ratio(0.03) == point.sharpe_ratio() == pytest.approx(0.5)
         half = FrontierPoint(weights=np.array([0.5, 0.0]), expected_return=0.05, variance=0.01)
         assert half.sharpe_ratio(0.04) == pytest.approx((0.05 - 0.5 * 0.04) / 0.1)
+
+    def test_rate_at_the_minimum_variance_return_warns(self, traced):
+        """At or above the minimum-variance return the tangency is off the frontier, and that is said."""
+        threshold = traced.min_variance.expected_return
+        with pytest.warns(UserWarning, match="at or above the return of the minimum-variance portfolio"):
+            best = traced.max_sharpe(threshold + 1e-3)
+        assert best.sharpe_ratio(threshold + 1e-3) > 0.0
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            traced.max_sharpe(threshold - 1e-3)
+
+    def test_one_warning_when_nothing_beats_the_rate(self, traced):
+        """With no positive excess return anywhere, only that warning is raised."""
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            traced.max_sharpe(1.0)
+        assert [str(w.message).split(";")[0] for w in record] == [
+            "No frontier portfolio has a positive expected return over the risk-free rate"
+        ]
+
+    def test_zero_variance_end_does_not_warn(self):
+        """A frontier ending at zero variance has no meaningful threshold, so no warning."""
+        frontier = Frontier(
+            mean=np.array([0.1, 0.2]),
+            covariance=np.diag([0.04, 0.09]),
+            frontier=[np.array([-1.0, 1.0]), np.array([0.0, 0.0])],  # dollar-neutral, return 0.1 down to 0
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            frontier.max_sharpe(0.05)
 
     def test_rate_above_every_return_warns(self, traced):
         """A risk-free rate above every frontier return leaves no positive excess return."""

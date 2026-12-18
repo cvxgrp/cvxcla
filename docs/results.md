@@ -135,7 +135,10 @@ FrontierPoint(return=0.14, volatility=0.3, lamb=inf, weights=[0., 0., 0., 0., 1.
 - **Tangency portfolio.** The excess return is `(mean - rf)' w`: capital not
   invested in the assets earns `rf`. For a fully invested portfolio that is
   `return - rf`; a dollar-neutral one is unaffected by `rf`. A higher `rf` moves
-  the tangency portfolio up the frontier.
+  the tangency portfolio up the frontier. Once `rf` reaches the return of the
+  minimum-variance portfolio the tangency lies on the inefficient half of the
+  frontier, which is not traced: `max_sharpe` then warns and returns the best
+  traced portfolio.
 - **Return floor, volatility budget.** Clamping the target to the frontier's
   range is all it takes: below the return of the minimum-variance portfolio the
   floor does not bind, and above the largest volatility the budget does not.
