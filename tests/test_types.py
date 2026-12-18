@@ -17,43 +17,39 @@ from cvxcla.types import Frontier, FrontierPoint, TurningPoint
 class TestFrontierPoint:
     """Tests for the FrontierPoint class."""
 
-    def test_frontier_point_creation(self):
-        """Test creating a valid frontier point with weights summing to 1."""
-        weights = np.array([0.3, 0.3, 0.4])
-        point = FrontierPoint(weights=weights)
-        assert np.allclose(np.sum(point.weights), 1.0)
-        assert np.array_equal(point.weights, weights)
+    def test_fields_and_volatility(self):
+        """A frontier point carries its return, variance and lambda; volatility is the root of the variance."""
+        point = FrontierPoint(weights=np.array([0.5, 0.5]), expected_return=0.15, variance=0.0325, lamb=0.5)
+        assert point.expected_return == 0.15
+        assert point.variance == 0.0325
+        assert point.volatility == pytest.approx(np.sqrt(0.0325))
+        assert point.lamb == 0.5
 
-    def test_frontier_point_allows_non_unit_sum(self):
-        """Weights need not sum to 1: FrontierPoint supports general A w = b.
+    def test_lambda_defaults_to_nan(self):
+        """Without a lambda, the point records it as unknown."""
+        assert np.isnan(FrontierPoint(weights=np.array([1.0]), expected_return=0.1, variance=0.04).lamb)
 
-        The fully-invested invariant used to live here; it was removed so that
-        leveraged, dollar-neutral, and multi-equality portfolios (whose weights
-        do not sum to 1) are representable. Validation against the actual
-        constraint A w = b now happens in ``CLA._append``.
-        """
-        weights = np.array([0.3, 0.3, 0.3])  # sum = 0.9
-        point = FrontierPoint(weights=weights)
-        assert np.array_equal(point.weights, weights)
+    def test_rounding_below_zero_variance(self):
+        """A variance a rounding error below zero gives volatility 0, not NaN."""
+        assert FrontierPoint(weights=np.zeros(2), expected_return=0.0, variance=-1e-18).volatility == 0.0
 
-    def test_mean_computation(self):
-        """Test computation of expected return."""
-        weights = np.array([0.5, 0.5])
-        point = FrontierPoint(weights=weights)
+    def test_scored_by_the_frontier(self):
+        """A frontier scores each of its points against its own mean and covariance."""
         mean = np.array([0.1, 0.2])
-        expected_return = point.mean(mean)
-        assert np.isclose(expected_return, 0.15)  # (0.5*0.1 + 0.5*0.2)
-
-    def test_variance_computation(self):
-        """Test computation of portfolio variance."""
-        weights = np.array([0.6, 0.4])
-        point = FrontierPoint(weights=weights)
-        # Simple diagonal covariance matrix
         covariance = np.array([[0.04, 0.01], [0.01, 0.09]])
-        variance = point.variance(covariance)
-        # Expected: 0.6^2 * 0.04 + 2 * 0.6 * 0.4 * 0.01 + 0.4^2 * 0.09
-        expected = 0.6**2 * 0.04 + 2 * 0.6 * 0.4 * 0.01 + 0.4**2 * 0.09
-        assert np.isclose(variance, expected)
+        frontier = Frontier(mean=mean, covariance=covariance, frontier=[np.array([0.6, 0.4])])
+        (point,) = frontier
+        assert np.isclose(point.expected_return, 0.6 * 0.1 + 0.4 * 0.2)
+        assert np.isclose(point.variance, 0.6**2 * 0.04 + 2 * 0.6 * 0.4 * 0.01 + 0.4**2 * 0.09)
+        assert np.isnan(point.lamb)
+
+    def test_frontier_accepts_scored_points(self):
+        """Points of one frontier rebuild it, rescored against the new frontier's data."""
+        mean = np.array([0.1, 0.2])
+        covariance = np.diag([0.04, 0.09])
+        first = Frontier(mean=mean, covariance=covariance, frontier=[np.array([0.5, 0.5])])
+        second = Frontier(mean=2 * mean, covariance=covariance, frontier=list(first))
+        assert np.isclose(second.returns[0], 2 * first.returns[0])
 
 
 class TestTurningPoint:
@@ -101,9 +97,9 @@ class TestFrontier:
         mean = np.array([0.1, 0.15, 0.2])
         covariance = np.array([[0.04, 0.01, 0.0], [0.01, 0.09, 0.01], [0.0, 0.01, 0.16]])
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.3, 0.4, 0.3])),
-            FrontierPoint(weights=np.array([0.5, 0.3, 0.2])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.3, 0.4, 0.3]),
+            np.array([0.5, 0.3, 0.2]),
         ]
         return Frontier(mean=mean, covariance=covariance, frontier=points)
 
@@ -132,7 +128,7 @@ class TestFrontier:
         assert returns.shape == (3,)
         # Returns should be computed as mean @ weights.T for each point
         for i, point in enumerate(sample_frontier):
-            expected = point.mean(sample_frontier.mean)
+            expected = sample_frontier.mean @ point.weights
             assert np.isclose(returns[i], expected)
 
     def test_variance_property(self, sample_frontier):
@@ -182,20 +178,20 @@ class TestFrontier:
         """Test max Sharpe with only one point on frontier."""
         mean = np.array([0.1, 0.15, 0.2])
         covariance = np.array([[0.04, 0.01, 0.0], [0.01, 0.09, 0.01], [0.0, 0.01, 0.16]])
-        points = [FrontierPoint(weights=np.array([0.3, 0.4, 0.3]))]
+        points = [np.array([0.3, 0.4, 0.3])]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
 
         _max_sr, max_weights = frontier.max_sharpe
         # With only one point, should return that point
-        assert np.allclose(max_weights, points[0].weights, atol=1e-4)
+        assert np.allclose(max_weights, points[0], atol=1e-4)
 
     def test_max_sharpe_edge_case_two_points(self):
         """Test max Sharpe with exactly two points on frontier."""
         mean = np.array([0.1, 0.15, 0.2])
         covariance = np.array([[0.04, 0.01, 0.0], [0.01, 0.09, 0.01], [0.0, 0.01, 0.16]])
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.5, 0.3, 0.2])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.5, 0.3, 0.2]),
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
 
@@ -209,8 +205,8 @@ class TestFrontier:
         mean = np.array([0.1, 0.15, 0.2])
         covariance = np.array([[0.04, 0.01, 0.0], [0.01, 0.09, 0.01], [0.0, 0.01, 0.16]])
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.3, 0.4, 0.3])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.3, 0.4, 0.3]),
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
 
@@ -225,8 +221,8 @@ class TestFrontier:
         mean = np.array([0.1, 0.15, 0.2])
         covariance = np.array([[0.04, 0.01, 0.0], [0.01, 0.09, 0.01], [0.0, 0.01, 0.16]])
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.3, 0.4, 0.3])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.3, 0.4, 0.3]),
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
 
@@ -247,9 +243,9 @@ class TestFrontier:
 
         # Create points with first having most of high-return, low-variance asset
         points = [
-            FrontierPoint(weights=np.array([0.6, 0.2, 0.2])),  # Should have highest Sharpe
-            FrontierPoint(weights=np.array([0.3, 0.4, 0.3])),
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),  # Low Sharpe
+            np.array([0.6, 0.2, 0.2]),  # Should have highest Sharpe
+            np.array([0.3, 0.4, 0.3]),
+            np.array([0.2, 0.3, 0.5]),  # Low Sharpe
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
 
@@ -295,8 +291,8 @@ class TestFrontierMutationHardening:
         """interpolate() yields the first point plus num-1 points per segment (one segment here)."""
         mean, covariance = mean_cov
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.5, 0.3, 0.2])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.5, 0.3, 0.2]),
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
         # The first point, then linspace(0, 1, num) without lamb == 0 for each pair.
@@ -310,9 +306,9 @@ class TestFrontierMutationHardening:
         """
         mean, covariance = mean_cov
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.3, 0.4, 0.3])),
-            FrontierPoint(weights=np.array([0.5, 0.3, 0.2])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.3, 0.4, 0.3]),
+            np.array([0.5, 0.3, 0.2]),
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
         assert len(frontier.interpolate(num=100)) == 199
@@ -321,14 +317,14 @@ class TestFrontierMutationHardening:
         """The interpolated frontier starts at the first and ends at the last point."""
         mean, covariance = mean_cov
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.3, 0.4, 0.3])),
-            FrontierPoint(weights=np.array([0.5, 0.3, 0.2])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.3, 0.4, 0.3]),
+            np.array([0.5, 0.3, 0.2]),
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
         dense = frontier.interpolate(num=7)
-        assert np.allclose(dense.weights[0], points[0].weights)
-        assert np.allclose(dense.weights[-1], points[-1].weights)
+        assert np.allclose(dense.weights[0], points[0])
+        assert np.allclose(dense.weights[-1], points[-1])
 
     def test_interpolate_empty_frontier(self, mean_cov):
         """An empty frontier interpolates to an empty frontier."""
@@ -347,7 +343,7 @@ class TestFrontierMutationHardening:
         frontier = Frontier(
             mean=mean,
             covariance=covariance,
-            frontier=[FrontierPoint(weights=w0), FrontierPoint(weights=w1)],
+            frontier=[w0, w1],
         )
         lo = np.minimum(w0, w1)
         hi = np.maximum(w0, w1)
@@ -364,9 +360,9 @@ class TestFrontierMutationHardening:
         """
         mean, covariance = mean_cov
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.3, 0.4, 0.3])),
-            FrontierPoint(weights=np.array([0.5, 0.3, 0.2])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.3, 0.4, 0.3]),
+            np.array([0.5, 0.3, 0.2]),
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
 
@@ -438,7 +434,7 @@ class TestMaxSharpeNeighbourSelection:
         frontier = Frontier(
             mean=mean,
             covariance=covariance,
-            frontier=[FrontierPoint(weights=np.array(w, dtype=float)) for w in weights],
+            frontier=[np.array(w, dtype=float) for w in weights],
         )
         max_sr, _ = frontier.max_sharpe
         expected = self._global_max_sharpe(frontier, mean, covariance)
@@ -454,8 +450,8 @@ class TestPlotFigure:
         mean = np.array([0.10, 0.15, 0.20])
         covariance = np.array([[0.04, 0.01, 0.0], [0.01, 0.09, 0.01], [0.0, 0.01, 0.16]])
         points = [
-            FrontierPoint(weights=np.array([0.2, 0.3, 0.5])),
-            FrontierPoint(weights=np.array([0.5, 0.3, 0.2])),
+            np.array([0.2, 0.3, 0.5]),
+            np.array([0.5, 0.3, 0.2]),
         ]
         return Frontier(mean=mean, covariance=covariance, frontier=points)
 
@@ -560,9 +556,9 @@ class TestMaxSharpeDegenerate:
         mean = np.array([0.1, -0.05])
         covariance = np.diag([0.04, 0.09])
         points = [
-            FrontierPoint(weights=np.array([1.0, 0.0])),
-            FrontierPoint(weights=np.array([0.0, 0.0])),
-            FrontierPoint(weights=np.array([0.0, -1.0])),
+            np.array([1.0, 0.0]),
+            np.array([0.0, 0.0]),
+            np.array([0.0, -1.0]),
         ]
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
         max_sr, weights = frontier.max_sharpe
@@ -574,7 +570,7 @@ class TestMaxSharpeDegenerate:
         frontier = Frontier(
             mean=np.array([0.1, 0.2]),
             covariance=np.eye(2),
-            frontier=[FrontierPoint(weights=np.zeros(2)), FrontierPoint(weights=np.zeros(2))],
+            frontier=[np.zeros(2), np.zeros(2)],
         )
         with pytest.raises(ValueError, match="no frontier point has positive variance"):
             _ = frontier.max_sharpe
@@ -596,7 +592,7 @@ class TestMaxSharpeDegenerate:
         frontier = Frontier(
             mean=np.array([0.1, 0.2]),
             covariance=np.diag([0.04, 0.09]),
-            frontier=[FrontierPoint(weights=np.array([0.0, 1.0])), FrontierPoint(weights=np.array([1.0, 0.0]))],
+            frontier=[np.array([0.0, 1.0]), np.array([1.0, 0.0])],
         )
         _ = frontier.max_sharpe
         _ = frontier.sharpe_ratio

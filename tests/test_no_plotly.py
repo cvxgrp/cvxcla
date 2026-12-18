@@ -6,7 +6,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from cvxcla.types import Frontier, FrontierPoint
+from cvxcla.types import Frontier
 
 
 @pytest.fixture
@@ -14,7 +14,7 @@ def frontier():
     """Create a minimal frontier for testing."""
     mean = np.array([0.1, 0.2])
     covariance = np.array([[0.1, 0.0], [0.0, 0.1]])
-    points = [FrontierPoint(weights=np.array([0.5, 0.5]))]
+    points = [np.array([0.5, 0.5])]
     return Frontier(mean=mean, covariance=covariance, frontier=points)
 
 

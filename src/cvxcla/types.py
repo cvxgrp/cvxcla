@@ -1,9 +1,9 @@
 """Type definitions and classes for the Critical Line Algorithm.
 
 This module defines the core data structures used in the Critical Line Algorithm:
-- FrontierPoint: Represents a point on the efficient frontier.
-- TurningPoint: Represents a turning point on the efficient frontier.
-- Frontier: Represents the entire efficient frontier.
+- FrontierPoint: A portfolio on the frontier, with its return, risk and lambda.
+- TurningPoint: A turning point of the trace, as the solver records it.
+- Frontier: The entire efficient frontier.
 
 It also defines type aliases for commonly used types.
 """
@@ -13,7 +13,8 @@ from __future__ import annotations
 import itertools
 import warnings
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -24,12 +25,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._frontier_math import (
+    between,
     covariance_matvec,
+    locate_lambda,
+    locate_return,
+    locate_volatility,
     maximum_sharpe,
     minimum_variance,
-    weights_at_lambda,
-    weights_at_return,
-    weights_at_volatility,
 )
 from ._frontier_view import frontier_figure, frontier_frame, summary_table
 from ._labels import as_names, changes, labels, number, short_array
@@ -38,70 +40,53 @@ from .operators import CovarianceOperator
 
 @dataclass(frozen=True)
 class FrontierPoint:
-    """A point on the efficient frontier.
+    """A portfolio on the frontier, scored against the frontier's mean and covariance.
 
-    This class represents a portfolio on the efficient frontier, defined by its weights.
-    It provides methods to compute the expected return and variance of the portfolio.
+    A :class:`Frontier` yields these when iterated, and its ``at_return``,
+    ``at_volatility`` and ``at_lambda`` lookups return one.
 
     Attributes:
         weights: Vector of portfolio weights for each asset.
+        expected_return: The expected return ``mean^T w``.
+        variance: The variance ``w^T Sigma w``.
+        lamb: The ``lambda`` at which the portfolio is optimal, NaN when unknown
+            (a point of an interpolated or hand-built frontier).
 
+    Examples:
+        >>> import numpy as np
+        >>> from cvxcla import CLA
+        >>> mean = np.array([0.10, 0.20, 0.15])
+        >>> covariance = np.diag([0.04, 0.09, 0.0625])
+        >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
+        >>> point = frontier.at_volatility(0.2)
+        >>> round(point.volatility, 12)
+        0.2
+        >>> bool(np.isclose(point.expected_return, mean @ point.weights))
+        True
+        >>> bool(0.0 < point.lamb < 1.8)
+        True
     """
 
     weights: NDArray[np.float64]
+    expected_return: float
+    variance: float
+    lamb: float = np.nan
 
     def __repr__(self) -> str:
-        """Show the weights, eliding the middle of a long vector."""
-        return f"FrontierPoint(weights={short_array(self.weights)})"
+        """Show return, volatility and lambda, and the weights, eliding the middle of a long vector."""
+        return (
+            f"FrontierPoint(return={number(self.expected_return)}, volatility={number(self.volatility)}, "
+            f"lamb={number(self.lamb)}, weights={short_array(self.weights)})"
+        )
 
-    def mean(self, mean: NDArray[np.float64]) -> float:
-        """Compute the expected return of the portfolio.
-
-        Args:
-            mean: Vector of expected returns for each asset.
-
-        Returns:
-            The expected return of the portfolio.
-
-        Examples:
-            >>> import numpy as np
-            >>> fp = FrontierPoint(weights=np.array([0.5, 0.5]))
-            >>> fp.mean(np.array([0.1, 0.2]))
-            0.15000000000000002
-
-        """
-        return float(mean.T @ self.weights)
-
-    def variance(self, covariance: NDArray[np.float64] | CovarianceOperator) -> float:
-        """Compute the expected variance of the portfolio.
-
-        Args:
-            covariance: Covariance matrix of asset returns, either as a dense
-                matrix or as a ``CovarianceOperator`` backend.
-
-        Returns:
-            The expected variance of the portfolio.
-
-        Examples:
-            >>> import numpy as np
-            >>> fp = FrontierPoint(weights=np.array([0.5, 0.5]))
-            >>> covariance = np.array([[0.04, 0.0], [0.0, 0.09]])
-            >>> fp.variance(covariance)
-            0.0325
-
-            A ``CovarianceOperator`` backend gives the same number without
-            forming the matrix:
-
-            >>> from cvxcla import DenseCovariance
-            >>> fp.variance(DenseCovariance(covariance))
-            0.0325
-
-        """
-        return float(self.weights.T @ covariance_matvec(covariance, self.weights))
+    @property
+    def volatility(self) -> float:
+        """The volatility (standard deviation) ``sqrt(w^T Sigma w)``."""
+        return float(np.sqrt(max(self.variance, 0.0)))
 
 
 @dataclass(frozen=True)
-class TurningPoint(FrontierPoint):
+class TurningPoint:
     """Turning point.
 
     A turning point is a vector of weights, a lambda value, and a boolean vector
@@ -148,6 +133,7 @@ class TurningPoint(FrontierPoint):
         True
     """
 
+    weights: NDArray[np.float64]
     free: NDArray[np.bool_]
     lamb: float = np.inf
     active_ineq: NDArray[np.bool_] = field(default_factory=lambda: np.zeros(0, dtype=bool))
@@ -174,12 +160,14 @@ class TurningPoint(FrontierPoint):
 
 @dataclass(frozen=True)
 class Frontier:
-    """A frontier is a list of frontier points. Some of them might be turning points.
+    """The efficient frontier: a sequence of portfolios, from the maximum-return end towards minimum variance.
 
-    The frontier owns the ``mean`` and ``covariance`` the points are scored
-    against, so the risk/return properties below (``returns``, ``variance``,
-    ``volatility``, ``sharpe_ratio``) are vectors with one entry per point, in
-    frontier order -- from the maximum-return end towards minimum variance.
+    It is built from turning points (as a solved :class:`~cvxcla.cla.CLA` does) or
+    from plain weight vectors, and owns the ``mean`` and ``covariance`` they are
+    scored against. Iterating it yields one :class:`FrontierPoint` per point, with
+    its expected return, variance, volatility and ``lambda`` (NaN for a plain weight
+    vector); the properties below (``returns``, ``variance``, ``volatility``,
+    ``sharpe_ratio``, ``lambdas``) are the same numbers as vectors, in frontier order.
 
     Examples:
         >>> import numpy as np
@@ -189,8 +177,8 @@ class Frontier:
         ...     mean=mean,
         ...     covariance=covariance,
         ...     frontier=[
-        ...         FrontierPoint(weights=np.array([0.0, 1.0])),
-        ...         FrontierPoint(weights=np.array([1.0, 0.0])),
+        ...         np.array([0.0, 1.0]),
+        ...         np.array([1.0, 0.0]),
         ...     ],
         ... )
         >>> len(frontier)
@@ -211,7 +199,7 @@ class Frontier:
 
     mean: NDArray[np.float64]
     covariance: NDArray[np.float64] | CovarianceOperator
-    frontier: list[FrontierPoint] = field(default_factory=list)
+    frontier: list[TurningPoint | FrontierPoint | NDArray[np.float64]] = field(default_factory=list)
     names: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
@@ -256,8 +244,8 @@ class Frontier:
             ...     mean=np.array([0.1, 0.2]),
             ...     covariance=np.array([[0.04, 0.0], [0.0, 0.09]]),
             ...     frontier=[
-            ...         FrontierPoint(weights=np.array([0.0, 1.0])),
-            ...         FrontierPoint(weights=np.array([1.0, 0.0])),
+            ...         np.array([0.0, 1.0]),
+            ...         np.array([1.0, 0.0]),
             ...     ],
             ... )
             >>> len(frontier.interpolate(num=10))
@@ -273,21 +261,36 @@ class Frontier:
 
         """
 
-        def _interpolate() -> Iterator[FrontierPoint]:
-            """Yield the first point, then the interpolated points of each adjacent pair."""
+        def _interpolate() -> Iterator[NDArray[np.float64]]:
+            """Yield the first weights, then the interpolated weights of each adjacent pair."""
             if len(self.frontier) > 0:
-                yield FrontierPoint(weights=self.weights[0])
+                yield self.weights[0]
             for w_right, w_left in zip(self.weights[0:-1], self.weights[1:], strict=False):  # pragma: no mutate
-                for lamb in np.linspace(0, 1, num):
-                    if lamb > 0:
-                        yield FrontierPoint(weights=lamb * w_left + (1 - lamb) * w_right)
+                for t in np.linspace(0, 1, num):
+                    if t > 0:
+                        yield t * w_left + (1 - t) * w_right
 
-        points = list(_interpolate())
+        points: list[TurningPoint | FrontierPoint | NDArray[np.float64]] = list(_interpolate())
         return Frontier(frontier=points, mean=self.mean, covariance=self.covariance, names=self.names)
 
+    def _score(self, weights: NDArray[np.float64], lamb: float) -> FrontierPoint:
+        """Score ``weights`` against the frontier's mean and covariance."""
+        variance = float(weights @ covariance_matvec(self.covariance, weights))
+        return FrontierPoint(weights=weights, expected_return=float(self.mean @ weights), variance=variance, lamb=lamb)
+
+    @cached_property
+    def _points(self) -> tuple[FrontierPoint, ...]:
+        """The frontier's points, scored once and kept."""
+        return tuple(
+            self._score(np.asarray(p.weights), float(p.lamb))
+            if isinstance(p, TurningPoint | FrontierPoint)
+            else self._score(np.asarray(p, dtype=float), np.nan)
+            for p in self.frontier
+        )
+
     def __iter__(self) -> Iterator[FrontierPoint]:
-        """Iterate over all frontier points."""
-        yield from self.frontier
+        """Iterate over the frontier's points, scored."""
+        yield from self._points
 
     def __len__(self) -> int:
         """Give number of frontier points."""
@@ -301,12 +304,12 @@ class Frontier:
     @property
     def returns(self) -> np.ndarray:
         """Vector of expected returns."""
-        return np.array([point.mean(self.mean) for point in self])
+        return np.array([point.expected_return for point in self])
 
     @property
     def variance(self) -> np.ndarray:
         """Vector of expected variances."""
-        return np.array([point.variance(self.covariance) for point in self])
+        return np.array([point.variance for point in self])
 
     @property
     def sharpe_ratio(self) -> np.ndarray:
@@ -354,8 +357,8 @@ class Frontier:
             ...     mean=np.array([0.1, 0.2]),
             ...     covariance=np.array([[0.04, 0.0], [0.0, 0.09]]),
             ...     frontier=[
-            ...         FrontierPoint(weights=np.array([0.0, 1.0])),
-            ...         FrontierPoint(weights=np.array([1.0, 0.0])),
+            ...         np.array([0.0, 1.0]),
+            ...         np.array([1.0, 0.0]),
             ...     ],
             ... )
             >>> sharpe, weights = frontier.max_sharpe
@@ -383,13 +386,13 @@ class Frontier:
 
     @property
     def lambdas(self) -> np.ndarray:
-        """Vector of the ``lambda`` of each point, NaN for a point that is not a turning point.
+        """Vector of the ``lambda`` of each point, NaN where it is unknown.
 
         A frontier taken from a solved :class:`~cvxcla.cla.CLA` holds its turning points,
         from ``lambda = inf`` (maximum return) down to the end of the trace; an
-        interpolated frontier holds plain points and has no ``lambda``.
+        interpolated frontier holds plain weight vectors and has no ``lambda``.
         """
-        return np.array([point.lamb if isinstance(point, TurningPoint) else np.nan for point in self], dtype=float)
+        return np.array([point.lamb for point in self], dtype=float)
 
     @property
     def labels(self) -> tuple[str, ...]:
@@ -447,12 +450,23 @@ class Frontier:
             msg = "The frontier has no points"
             raise ValueError(msg)
 
-    def _portfolio(self, weights: np.ndarray) -> tuple[float, float, np.ndarray]:
-        """Score ``weights`` as ``(expected return, volatility, weights)``, the shape every ``at_*`` lookup returns."""
-        variance = float(weights @ covariance_matvec(self.covariance, weights))
-        return float(self.mean @ weights), float(np.sqrt(max(variance, 0.0))), weights
+    def _at(self, i: int, t: float, lamb: float | None = None) -> FrontierPoint:
+        """Return the point ``(1 - t) w_i + t w_{i+1}``, with its ``lambda`` unless one is given.
 
-    def at_return(self, target: float) -> tuple[float, float, np.ndarray]:
+        The weights are affine in ``lambda`` along a segment, so ``lambda`` is interpolated
+        the same way, and is NaN where an end's ``lambda`` is unknown. On the first segment,
+        from ``lambda = inf``, the weights do not move: the maximum-return vertex holds for
+        every ``lambda`` from the segment's finite end up, which is the one reported.
+        """
+        start = self._points[i]
+        if t == 0.0:
+            return start if lamb is None else replace(start, lamb=lamb)
+        end = self._points[i + 1]
+        if lamb is None:
+            lamb = end.lamb if np.isposinf(start.lamb) else (1.0 - t) * start.lamb + t * end.lamb
+        return self._score(between(start.weights, end.weights, t), lamb)
+
+    def at_return(self, target: float) -> FrontierPoint:
         """Return the frontier portfolio with expected return ``target``.
 
         The weights are affine along each segment between turning points, and so is
@@ -464,7 +478,7 @@ class Frontier:
             target: The expected return, between the frontier's smallest and largest.
 
         Returns:
-            Tuple of the portfolio's expected return, its volatility and its weights.
+            The :class:`FrontierPoint`, with its expected return, variance, volatility and ``lambda``.
 
         Raises:
             ValueError: If the frontier is empty or ``target`` is outside its range of returns.
@@ -475,16 +489,16 @@ class Frontier:
             >>> mean = np.array([0.10, 0.20, 0.15])
             >>> covariance = np.diag([0.04, 0.09, 0.0625])
             >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
-            >>> ret, vol, w = frontier.at_return(0.15)
-            >>> round(ret, 12)
+            >>> point = frontier.at_return(0.15)
+            >>> round(point.expected_return, 12)
             0.15
-            >>> bool(np.isclose(vol, np.sqrt(w @ covariance @ w)))
+            >>> bool(np.isclose(point.volatility, np.sqrt(point.weights @ covariance @ point.weights)))
             True
         """
         self._require_points()
-        return self._portfolio(weights_at_return(self.weights, self.returns, target))
+        return self._at(*locate_return(self.returns, target))
 
-    def at_volatility(self, target: float) -> tuple[float, float, np.ndarray]:
+    def at_volatility(self, target: float) -> FrontierPoint:
         """Return the frontier portfolio with volatility ``target``.
 
         Along each segment the variance is quadratic in the position, so the
@@ -498,7 +512,7 @@ class Frontier:
                 smallest and largest.
 
         Returns:
-            Tuple of the portfolio's expected return, its volatility and its weights.
+            The :class:`FrontierPoint`, with its expected return, variance, volatility and ``lambda``.
 
         Raises:
             ValueError: If the frontier is empty or ``target`` is outside its range of volatilities.
@@ -509,17 +523,17 @@ class Frontier:
             >>> mean = np.array([0.10, 0.20, 0.15])
             >>> covariance = np.diag([0.04, 0.09, 0.0625])
             >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
-            >>> ret, vol, w = frontier.at_volatility(0.2)
-            >>> round(vol, 12)
+            >>> point = frontier.at_volatility(0.2)
+            >>> round(point.volatility, 12)
             0.2
-            >>> bool(np.isclose(ret, mean @ w))
+            >>> bool(np.isclose(point.expected_return, mean @ point.weights))
             True
         """
         self._require_points()
         lowest = float(np.sqrt(max(self.min_variance[0], 0.0)))
-        return self._portfolio(weights_at_volatility(self.covariance, self.weights, self.volatility, lowest, target))
+        return self._at(*locate_volatility(self.covariance, self.weights, self.volatility, lowest, target))
 
-    def at_lambda(self, lamb: float) -> tuple[float, float, np.ndarray]:
+    def at_lambda(self, lamb: float) -> FrontierPoint:
         """Return the frontier portfolio at risk-aversion parameter ``lamb``.
 
         ``lambda`` is the weight on the expected return in ``w^T Sigma w / 2 - lambda
@@ -531,7 +545,7 @@ class Frontier:
             lamb: A non-negative ``lambda`` within the traced range.
 
         Returns:
-            Tuple of the portfolio's expected return, its volatility and its weights.
+            The :class:`FrontierPoint`, with its expected return, variance, volatility and ``lambda``.
 
         Raises:
             ValueError: If the frontier has no turning points (an interpolated one), or
@@ -543,14 +557,14 @@ class Frontier:
             >>> mean = np.array([0.10, 0.20, 0.15])
             >>> covariance = np.diag([0.04, 0.09, 0.0625])
             >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
-            >>> ret, vol, w = frontier.at_lambda(0.0)
-            >>> bool(np.allclose(w, frontier.weights[-1]))
+            >>> point = frontier.at_lambda(0.0)
+            >>> bool(np.allclose(point.weights, frontier.weights[-1]))
             True
-            >>> bool(np.isclose(vol, frontier.volatility[-1]))
+            >>> bool(np.isclose(point.volatility, frontier.volatility[-1]))
             True
         """
         self._require_points()
-        return self._portfolio(weights_at_lambda(self.weights, self.lambdas, lamb))
+        return self._at(*locate_lambda(self.lambdas, lamb), lamb=lamb)
 
     @property
     def min_variance(self) -> tuple[float, np.ndarray]:

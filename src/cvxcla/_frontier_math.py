@@ -108,7 +108,7 @@ def first_crossing(c0: float, c1: float, c2: float, goal: float, tol: float) -> 
     return hits[0] if hits else None
 
 
-def _between(w0: NDArray[np.float64], w1: NDArray[np.float64], t: float) -> NDArray[np.float64]:
+def between(w0: NDArray[np.float64], w1: NDArray[np.float64], t: float) -> NDArray[np.float64]:
     """Return ``(1 - t) w0 + t w1``."""
     return np.asarray((1.0 - t) * w0 + t * w1)
 
@@ -130,8 +130,11 @@ def maximum_sharpe(
     return max(candidates, key=lambda item: item[0])
 
 
-def weights_at_return(weights: NDArray[np.float64], returns: NDArray[np.float64], target: float) -> NDArray[np.float64]:
-    """Return the weights with expected return ``target`` (see :meth:`cvxcla.types.Frontier.at_return`).
+def locate_return(returns: NDArray[np.float64], target: float) -> tuple[int, float]:
+    """Locate the point with expected return ``target`` (see :meth:`cvxcla.types.Frontier.at_return`).
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
 
     Raises:
         ValueError: If ``target`` is outside the range of ``returns``.
@@ -141,22 +144,24 @@ def weights_at_return(weights: NDArray[np.float64], returns: NDArray[np.float64]
         span = f"[{returns.min():.6g}, {returns.max():.6g}]"
         msg = f"target return {target:.6g} is outside the frontier's range {span}"
         raise ValueError(msg)
-    for i, (w0, w1) in enumerate(itertools.pairwise(weights)):
-        r0, r1 = returns[i], returns[i + 1]
+    for i, (r0, r1) in enumerate(itertools.pairwise(returns)):
         if min(r0, r1) - slack <= target <= max(r0, r1) + slack and r0 != r1:
-            return _between(w0, w1, float(np.clip((target - r0) / (r1 - r0), 0.0, 1.0)))
+            return i, float(np.clip((target - r0) / (r1 - r0), 0.0, 1.0))
     # The return is flat across the frontier (or it has one point), so any point will do.
-    return np.asarray(weights[0])
+    return 0, 0.0
 
 
-def weights_at_volatility(
+def locate_volatility(
     covariance: Covariance,
     weights: NDArray[np.float64],
     volatility: NDArray[np.float64],
     lowest: float,
     target: float,
-) -> NDArray[np.float64]:
-    """Return the first weights, from the maximum-return end, with volatility ``target``.
+) -> tuple[int, float]:
+    """Locate the first point, from the maximum-return end, with volatility ``target``.
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
 
     Raises:
         ValueError: If ``target`` is outside ``[lowest, max(volatility)]``.
@@ -168,15 +173,18 @@ def weights_at_volatility(
         raise ValueError(msg)
     goal = target * target
     tol = 1e-12 * max(1.0, goal)
-    for w0, w1 in itertools.pairwise(weights):
+    for i, (w0, w1) in enumerate(itertools.pairwise(weights)):
         hit = first_crossing(*variance_coefficients(covariance, w0, w1), goal, tol)
         if hit is not None:
-            return _between(w0, w1, float(np.clip(hit, 0.0, 1.0)))
-    return np.asarray(weights[int(np.argmin(np.abs(volatility - target)))])
+            return i, float(np.clip(hit, 0.0, 1.0))
+    return int(np.argmin(np.abs(volatility - target))), 0.0
 
 
-def weights_at_lambda(weights: NDArray[np.float64], lambdas: NDArray[np.float64], lamb: float) -> NDArray[np.float64]:
-    """Return the weights at ``lamb``, affine between turning points (see :meth:`cvxcla.types.Frontier.at_lambda`).
+def locate_lambda(lambdas: NDArray[np.float64], lamb: float) -> tuple[int, float]:
+    """Locate the point at ``lamb``, affine between turning points (see :meth:`cvxcla.types.Frontier.at_lambda`).
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
 
     Raises:
         ValueError: If a point has no ``lambda``, or ``lamb`` is outside the traced range.
@@ -189,9 +197,9 @@ def weights_at_lambda(weights: NDArray[np.float64], lambdas: NDArray[np.float64]
         raise ValueError(msg)
     i = int(np.flatnonzero(lambdas <= lamb)[0])
     if i == 0 or lambdas[i] == lamb or not np.isfinite(lambdas[i - 1]):
-        return np.asarray(weights[i])
+        return i, 0.0
     hi, lo = lambdas[i - 1], lambdas[i]
-    return _between(weights[i - 1], weights[i], float((hi - lamb) / (hi - lo)))
+    return i - 1, float((hi - lamb) / (hi - lo))
 
 
 def minimum_variance(
@@ -205,5 +213,5 @@ def minimum_variance(
         if c2 > 0.0:
             t = -c1 / (2.0 * c2)
             if 0.0 < t < 1.0 and c0 + c1 * t + c2 * t * t < best[0]:
-                best = (c0 + c1 * t + c2 * t * t, _between(w0, w1, t))
+                best = (c0 + c1 * t + c2 * t * t, between(w0, w1, t))
     return best
