@@ -354,15 +354,22 @@ class Frontier:
         """Vector of expected variances."""
         return np.array([point.variance for point in self])
 
-    @property
-    def sharpe_ratio(self) -> np.ndarray:
-        """Vector of expected Sharpe ratios, with a risk-free rate of zero.
+    def sharpe_ratio(self, rf: float = 0.0) -> np.ndarray:
+        """Vector of the points' Sharpe ratios for the risk-free rate ``rf``.
 
-        The ratio is undefined at a zero-variance point (``w = 0`` at the end of a
-        dollar-neutral frontier, say) and is NaN there, without a warning. For another
-        risk-free rate use ``point.sharpe_ratio(rf)`` on the points.
+        Each entry is :meth:`FrontierPoint.sharpe_ratio` of a point: the expected excess
+        return ``(mean - rf)^T w`` over the volatility. The points do not depend on
+        ``rf``; their ratios do. The ratio is undefined at a zero-variance point
+        (``w = 0`` at the end of a dollar-neutral frontier, say) and is NaN there,
+        without a warning.
+
+        Args:
+            rf: The risk-free rate, in the units of the expected returns.
+
+        Returns:
+            One Sharpe ratio per point, in frontier order.
         """
-        return np.array([point.sharpe_ratio() for point in self], dtype=float)
+        return np.array([point.sharpe_ratio(rf) for point in self], dtype=float)
 
     @property
     def volatility(self) -> np.ndarray:
@@ -415,7 +422,7 @@ class Frontier:
             beats every discrete point on the frontier -- which is the reason
             this is not simply ``argmax(sharpe_ratio)``:
 
-            >>> bool(best.sharpe_ratio() > frontier.sharpe_ratio.max())
+            >>> bool(best.sharpe_ratio() > frontier.sharpe_ratio().max())
             True
 
             A risk-free rate tilts the tangency towards the riskier asset:
@@ -425,7 +432,7 @@ class Frontier:
             True
 
         """
-        sharpe = np.array([point.sharpe_ratio(rf) for point in self], dtype=float)
+        sharpe = self.sharpe_ratio(rf)
         best = self._at(*locate_max_sharpe(self.mean - rf, self.covariance, self.weights, sharpe))
         if best.sharpe_ratio(rf) <= 0.0:
             warnings.warn(
@@ -451,7 +458,7 @@ class Frontier:
         """The asset names, or the indices ``"0"``, ``"1"``, ... when the frontier has none."""
         return labels(self.names, len(self.mean))
 
-    def summary(self) -> str:
+    def summary(self, rf: float = 0.0) -> str:
         """Tabulate the frontier: one row per point, with what changes at each turning point.
 
         The columns are ``lambda``, the expected ``return``, ``volatility`` and Sharpe
@@ -460,6 +467,9 @@ class Frontier:
         is free on the segment below), ``-x`` when it reaches one, and ``+g[i]`` or
         ``-g[i]`` when inequality row ``i`` starts or stops binding. Assets are named by
         :attr:`labels`.
+
+        Args:
+            rf: The risk-free rate of the Sharpe ratio column.
 
         Returns:
             The table as text, ready to ``print``.
@@ -480,7 +490,7 @@ class Frontier:
         """
         weights = self.weights
         held = (np.abs(weights) > 1e-12 * max(1.0, float(np.abs(weights).max(initial=0.0)))).sum(axis=1)
-        columns = (self.lambdas, self.returns, self.volatility, self.sharpe_ratio)
+        columns = (self.lambdas, self.returns, self.volatility, self.sharpe_ratio(rf))
         return summary_table(len(self.mean), columns, held, self._changes())
 
     def _changes(self) -> list[str]:
@@ -648,12 +658,15 @@ class Frontier:
         self._require_points()
         return self._at(*locate_min_variance(self.covariance, self.weights, self.variance))
 
-    def to_polars(self) -> pl.DataFrame:
+    def to_polars(self, rf: float = 0.0) -> pl.DataFrame:
         """Return the frontier as a ``polars`` DataFrame, one row per point.
 
         The columns are ``lambda``, ``return``, ``volatility``, ``variance`` and
         ``sharpe``, followed by one column of weights per asset, named by
         :attr:`labels`.
+
+        Args:
+            rf: The risk-free rate of the ``sharpe`` column.
 
         Returns:
             A ``polars.DataFrame``.
@@ -667,7 +680,7 @@ class Frontier:
             "return": self.returns,
             "volatility": self.volatility,
             "variance": self.variance,
-            "sharpe": self.sharpe_ratio,
+            "sharpe": self.sharpe_ratio(rf),
         }
         return frontier_frame(columns, self.weights.reshape(len(self), len(self.mean)), self.labels)
 

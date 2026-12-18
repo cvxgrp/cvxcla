@@ -183,7 +183,7 @@ class TestFrontier:
 
     def test_sharpe_ratio_property(self, sample_frontier):
         """Test Sharpe ratio property."""
-        sharpe = sample_frontier.sharpe_ratio
+        sharpe = sample_frontier.sharpe_ratio()
         expected = sample_frontier.returns / sample_frontier.volatility
         assert np.allclose(sharpe, expected)
 
@@ -204,7 +204,7 @@ class TestFrontier:
         assert max_weights.shape == (3,)
         assert np.isclose(np.sum(max_weights), 1.0)
         # Max Sharpe should be at least as good as any discrete point
-        assert max_sr >= np.max(sample_frontier.sharpe_ratio) - 1e-6
+        assert max_sr >= np.max(sample_frontier.sharpe_ratio()) - 1e-6
 
     def test_empty_frontier(self):
         """Test creating an empty frontier."""
@@ -291,7 +291,7 @@ class TestFrontier:
         frontier = Frontier(mean=mean, covariance=covariance, frontier=points)
 
         # Verify max Sharpe is at first point (index 0)
-        sr_position = np.argmax(frontier.sharpe_ratio)
+        sr_position = np.argmax(frontier.sharpe_ratio())
         assert sr_position == 0, f"Expected max Sharpe at position 0, got {sr_position}"
 
         # The first segment must be searched even though it starts the frontier
@@ -300,7 +300,7 @@ class TestFrontier:
         assert isinstance(max_sr, float)
         assert np.isclose(np.sum(max_weights), 1.0)
         # Max Sharpe should be at least as good as the discrete maximum
-        assert max_sr >= np.max(frontier.sharpe_ratio) - 1e-6
+        assert max_sr >= np.max(frontier.sharpe_ratio()) - 1e-6
 
 
 class TestFrontierMutationHardening:
@@ -414,7 +414,7 @@ class TestFrontierMutationHardening:
         assert np.isclose(max_sr, true_sr, atol=1e-8)
         # And it must be a genuine maximum: no fine-grained convex combination of
         # adjacent points beats it.
-        best = max(np.max(frontier.sharpe_ratio), max_sr)
+        best = max(np.max(frontier.sharpe_ratio()), max_sr)
         for wl, wr in zip(frontier.weights[:-1], frontier.weights[1:], strict=False):
             for t in np.linspace(0.0, 1.0, 50):
                 wt = t * wl + (1 - t) * wr
@@ -521,6 +521,19 @@ class TestRiskFreeRate:
         returns = [p.expected_return for p in points]
         assert returns == sorted(returns)
         assert points[-1].volatility > points[0].volatility
+
+    def test_vector_and_tables_follow_the_rate(self, traced):
+        """The Sharpe vector, the summary and the polars frame all score against rf; the points do not move."""
+        rf = 0.03
+        expected = [(p.expected_return - rf) / p.volatility for p in traced]
+        np.testing.assert_allclose(traced.sharpe_ratio(rf), expected)
+        assert np.all(traced.sharpe_ratio(rf) < traced.sharpe_ratio())
+        assert traced.max_sharpe(rf).sharpe_ratio(rf) >= traced.sharpe_ratio(rf).max()
+        assert traced.summary(rf) != traced.summary()
+        assert traced.summary(rf).splitlines()[0] == traced.summary().splitlines()[0]
+        pytest.importorskip("polars")
+        np.testing.assert_allclose(traced.to_polars(rf)["sharpe"].to_numpy(), expected)
+        np.testing.assert_allclose(traced.to_polars(rf)["return"].to_numpy(), traced.returns)
 
     def test_uninvested_capital_earns_the_rate(self):
         """The excess return is (mean - rf)^T w: a dollar-neutral portfolio is unaffected by rf."""
@@ -635,7 +648,7 @@ class TestMaxSharpeDegenerate:
         )
         frontier = cla.frontier
         assert frontier.variance[-1] == 0.0
-        ratios = frontier.sharpe_ratio
+        ratios = frontier.sharpe_ratio()
         assert np.isnan(ratios[-1])
         assert np.all(np.isfinite(ratios[:-1]))
 
@@ -692,5 +705,5 @@ class TestMaxSharpeDegenerate:
             frontier=[np.array([0.0, 1.0]), np.array([1.0, 0.0])],
         )
         _ = frontier.max_sharpe()
-        _ = frontier.sharpe_ratio
+        _ = frontier.sharpe_ratio()
         assert not recwarn.list

@@ -276,7 +276,7 @@ class TestAtTarget:
             best, low = frontier.max_sharpe(), frontier.min_variance
             self._check_scored(frontier, best)
             self._check_scored(frontier, low)
-            assert best.sharpe_ratio() >= np.nanmax(frontier.sharpe_ratio) - 1e-12
+            assert best.sharpe_ratio() >= np.nanmax(frontier.sharpe_ratio()) - 1e-12
             assert low.lamb == pytest.approx(0.0, abs=1e-12)
             np.testing.assert_allclose(frontier.at_lambda(best.lamb).weights, best.weights, atol=1e-10)
 
