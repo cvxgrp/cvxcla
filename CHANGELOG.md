@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [4.0.0] - 2026-12-18
+
+### New Features
+- [**breaking**] Make FrontierPoint a scored portfolio and return it from the at_* lookups (#1076)
+
 ## [3.1.3] - 2026-12-16
 
 ### Bug Fixes
