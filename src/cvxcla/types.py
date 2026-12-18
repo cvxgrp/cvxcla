@@ -72,6 +72,32 @@ class FrontierPoint:
     variance: float
     lamb: float = np.nan
 
+    # The weights are a mutable array and NaN hashes by identity, so a point is not hashable.
+    __hash__ = None  # type: ignore[assignment]
+
+    def __eq__(self, other: object) -> bool:
+        """Two points are equal when their weights, return, variance and ``lambda`` are.
+
+        The weights are compared element-wise and the numbers exactly; a NaN ``lambda``
+        (unknown) equals a NaN ``lambda``.
+
+        Examples:
+            >>> import numpy as np
+            >>> a = FrontierPoint(weights=np.array([0.5, 0.5]), expected_return=0.15, variance=0.0325)
+            >>> a == FrontierPoint(weights=np.array([0.5, 0.5]), expected_return=0.15, variance=0.0325)
+            True
+            >>> a == FrontierPoint(weights=np.array([0.5, 0.5]), expected_return=0.15, variance=0.0325, lamb=1.0)
+            False
+        """
+        if not isinstance(other, FrontierPoint):
+            return NotImplemented
+        return bool(
+            np.array_equal(self.weights, other.weights)
+            and self.expected_return == other.expected_return
+            and self.variance == other.variance
+            and (self.lamb == other.lamb or (np.isnan(self.lamb) and np.isnan(other.lamb)))
+        )
+
     def __repr__(self) -> str:
         """Show return, volatility and lambda, and the weights, eliding the middle of a long vector."""
         return (

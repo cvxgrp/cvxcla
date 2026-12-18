@@ -31,6 +31,38 @@ class TestFrontierPoint:
         assert point.sharpe_ratio() == pytest.approx(0.5)
         assert np.isnan(FrontierPoint(weights=np.zeros(1), expected_return=0.0, variance=0.0).sharpe_ratio())
 
+    def test_equality(self):
+        """Points are equal field by field, weights element-wise, with NaN lambdas equal."""
+        w = np.array([0.5, 0.5])
+        a = FrontierPoint(weights=w, expected_return=0.15, variance=0.0325)
+        assert a == FrontierPoint(weights=w.copy(), expected_return=0.15, variance=0.0325)
+        assert a == FrontierPoint(weights=w, expected_return=0.15, variance=0.0325, lamb=np.nan)
+        assert a != FrontierPoint(weights=np.array([0.4, 0.6]), expected_return=0.15, variance=0.0325)
+        assert a != FrontierPoint(weights=np.array([0.5, 0.5, 0.0]), expected_return=0.15, variance=0.0325)
+        assert a != FrontierPoint(weights=w, expected_return=0.16, variance=0.0325)
+        assert a != FrontierPoint(weights=w, expected_return=0.15, variance=0.04)
+        assert a != FrontierPoint(weights=w, expected_return=0.15, variance=0.0325, lamb=1.0)
+        b = FrontierPoint(weights=w, expected_return=0.15, variance=0.0325, lamb=1.0)
+        assert b == FrontierPoint(weights=w, expected_return=0.15, variance=0.0325, lamb=1.0)
+        assert b != FrontierPoint(weights=w, expected_return=0.15, variance=0.0325, lamb=2.0)
+        assert a != "a point"
+        assert a.__eq__(w) is NotImplemented  # an array is not a point; numpy then compares element-wise
+        assert a in [b, a]
+        assert type(a == b) is bool
+        assert type(a == FrontierPoint(weights=w, expected_return=np.float64(0.15), variance=0.0325)) is bool
+
+    def test_not_hashable(self):
+        """A point holds a mutable array, so it cannot be hashed."""
+        with pytest.raises(TypeError, match="unhashable"):
+            hash(FrontierPoint(weights=np.ones(1), expected_return=0.1, variance=0.04))
+
+    def test_lookups_agree(self):
+        """Two routes to the same portfolio give equal points."""
+        mean = np.array([0.1, 0.2])
+        frontier = Frontier(mean=mean, covariance=np.diag([0.04, 0.09]), frontier=[np.array([0.0, 1.0])])
+        assert frontier.max_sharpe() == frontier.max_sharpe(rf=0.0)
+        assert frontier.at_return(0.2) == next(iter(frontier))
+
     def test_lambda_defaults_to_nan(self):
         """Without a lambda, the point records it as unknown."""
         assert np.isnan(FrontierPoint(weights=np.array([1.0]), expected_return=0.1, variance=0.04).lamb)
