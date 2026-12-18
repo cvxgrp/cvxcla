@@ -188,8 +188,8 @@ class TestCLA:
     def test_max_sharpe_ratio(self, simple_problem):
         """Test that maximum Sharpe ratio can be computed."""
         cla = CLA(**simple_problem)
-        best = cla.frontier.max_sharpe
-        max_sr, max_weights = best.sharpe_ratio, best.weights
+        best = cla.frontier.max_sharpe()
+        max_sr, max_weights = best.sharpe_ratio(), best.weights
 
         assert isinstance(max_sr, float)
         assert max_weights.shape == (3,)

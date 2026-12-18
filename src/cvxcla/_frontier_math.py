@@ -116,7 +116,7 @@ def between(w0: NDArray[np.float64], w1: NDArray[np.float64], t: float) -> NDArr
 def locate_max_sharpe(
     mean: NDArray[np.float64], covariance: Covariance, weights: NDArray[np.float64], sharpe: NDArray[np.float64]
 ) -> tuple[int, float]:
-    """Locate the largest Sharpe ratio over the points and segments (see :attr:`cvxcla.types.Frontier.max_sharpe`).
+    """Locate the largest Sharpe ratio over the points and segments (see :meth:`cvxcla.types.Frontier.max_sharpe`).
 
     Returns:
         ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.

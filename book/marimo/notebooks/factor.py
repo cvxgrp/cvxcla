@@ -173,7 +173,7 @@ def score(frontier, returns):
     # the minimiser off the variance vector rather than relying on that order.
     min_variance = frontier.weights[int(np.argmin(frontier.variance))]
     portfolios = {
-        "max_sharpe": frontier.max_sharpe.weights,
+        "max_sharpe": frontier.max_sharpe().weights,
         "min_variance": min_variance,
         "equal_weight": np.full(n, 1.0 / n),
     }

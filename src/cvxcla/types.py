@@ -84,11 +84,22 @@ class FrontierPoint:
         """The volatility (standard deviation) ``sqrt(w^T Sigma w)``."""
         return float(np.sqrt(max(self.variance, 0.0)))
 
-    @property
-    def sharpe_ratio(self) -> float:
-        """The Sharpe ratio ``expected_return / volatility`` (no risk-free rate), NaN at zero volatility."""
+    def sharpe_ratio(self, rf: float = 0.0) -> float:
+        """The Sharpe ratio: the expected excess return over the volatility, NaN at zero volatility.
+
+        The excess return is ``(mean - rf)^T w = expected_return - rf * sum(w)``: capital
+        not invested in the assets earns ``rf``. For a fully invested portfolio it is
+        ``expected_return - rf``; a dollar-neutral one (``sum(w) = 0``) is unaffected by ``rf``.
+
+        Args:
+            rf: The risk-free rate, in the units of the expected returns.
+
+        Returns:
+            The Sharpe ratio.
+        """
         volatility = self.volatility
-        return self.expected_return / volatility if volatility > 0.0 else np.nan
+        excess = self.expected_return - rf * float(np.sum(self.weights))
+        return excess / volatility if volatility > 0.0 else np.nan
 
 
 @dataclass(frozen=True)
@@ -319,12 +330,13 @@ class Frontier:
 
     @property
     def sharpe_ratio(self) -> np.ndarray:
-        """Vector of expected Sharpe ratios.
+        """Vector of expected Sharpe ratios, with a risk-free rate of zero.
 
         The ratio is undefined at a zero-variance point (``w = 0`` at the end of a
-        dollar-neutral frontier, say) and is NaN there, without a warning.
+        dollar-neutral frontier, say) and is NaN there, without a warning. For another
+        risk-free rate use ``point.sharpe_ratio(rf)`` on the points.
         """
-        return np.array([point.sharpe_ratio for point in self], dtype=float)
+        return np.array([point.sharpe_ratio() for point in self], dtype=float)
 
     @property
     def volatility(self) -> np.ndarray:
@@ -332,26 +344,30 @@ class Frontier:
         vol: np.ndarray = np.sqrt(self.variance)
         return vol
 
-    @property
-    def max_sharpe(self) -> FrontierPoint:
-        """The frontier portfolio with the maximal Sharpe ratio.
+    def max_sharpe(self, rf: float = 0.0) -> FrontierPoint:
+        """The frontier portfolio with the maximal Sharpe ratio: the tangency portfolio for ``rf``.
 
         The frontier is piecewise affine in the weights, and on each segment the
         Sharpe ratio has a closed-form maximiser (see :func:`cvxcla._frontier_math.segment_max_sharpe`).
         Every segment is scanned, so the result is the exact maximum over the whole
         frontier and relies on no unimodality argument. Points of zero variance,
-        where the ratio is undefined, are skipped.
+        where the ratio is undefined, are skipped. The excess return is
+        ``(mean - rf)^T w``, as in :meth:`FrontierPoint.sharpe_ratio`, so the scan runs
+        on the shifted mean.
+
+        Args:
+            rf: The risk-free rate, in the units of the expected returns.
 
         Returns:
-            The :class:`FrontierPoint` of maximal ``sharpe_ratio``.
+            The :class:`FrontierPoint` of maximal ``sharpe_ratio(rf)``.
 
         Raises:
             ValueError: If no point of the frontier has positive variance.
 
         Warns:
             UserWarning: If the maximum is not positive -- no frontier portfolio
-                has a positive expected return, so the result is the least negative
-                ratio rather than a meaningful tangency portfolio.
+                has a positive expected excess return, so the result is the least
+                negative ratio rather than a meaningful tangency portfolio.
 
         Examples:
             >>> import numpy as np
@@ -363,8 +379,8 @@ class Frontier:
             ...         np.array([1.0, 0.0]),
             ...     ],
             ... )
-            >>> best = frontier.max_sharpe
-            >>> float(np.round(best.sharpe_ratio, 6))
+            >>> best = frontier.max_sharpe()
+            >>> float(np.round(best.sharpe_ratio(), 6))
             0.833333
             >>> bool(np.allclose(best.weights, [0.529412, 0.470588], atol=1e-6))
             True
@@ -373,15 +389,22 @@ class Frontier:
             beats every discrete point on the frontier -- which is the reason
             this is not simply ``argmax(sharpe_ratio)``:
 
-            >>> bool(best.sharpe_ratio > frontier.sharpe_ratio.max())
+            >>> bool(best.sharpe_ratio() > frontier.sharpe_ratio.max())
+            True
+
+            A risk-free rate tilts the tangency towards the riskier asset:
+
+            >>> tangency = frontier.max_sharpe(rf=0.05)
+            >>> bool(tangency.weights[1] > best.weights[1])
             True
 
         """
-        best = self._at(*locate_max_sharpe(self.mean, self.covariance, self.weights, self.sharpe_ratio))
-        if best.sharpe_ratio <= 0.0:
+        sharpe = np.array([point.sharpe_ratio(rf) for point in self], dtype=float)
+        best = self._at(*locate_max_sharpe(self.mean - rf, self.covariance, self.weights, sharpe))
+        if best.sharpe_ratio(rf) <= 0.0:
             warnings.warn(
-                "No frontier portfolio has a positive expected return; "
-                f"the maximum Sharpe ratio is {best.sharpe_ratio:.6g}",
+                "No frontier portfolio has a positive expected return over the risk-free rate; "
+                f"the maximum Sharpe ratio is {best.sharpe_ratio(rf):.6g}",
                 UserWarning,
                 stacklevel=2,
             )
