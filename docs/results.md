@@ -75,29 +75,80 @@ The frontier is exact between turning points, so a portfolio for a target
 return, volatility or `lambda` is found in closed form, not by a new solve:
 
 ```python
-w = frontier.at_return(0.11)
-print(np.round(w, 4), round(float(mean @ w), 6))
+print(frontier.at_return(0.11))
+print(frontier.at_volatility(0.15))
 
-w = frontier.at_volatility(0.15)
-print(np.round(w, 4), round(float(np.sqrt(w @ covariance @ w)), 6))
-
-sharpe, w = frontier.max_sharpe
-print(round(sharpe, 4), np.round(w, 4))
-
-variance, w = frontier.min_variance
-print(round(float(np.sqrt(variance)), 4), np.round(w, 4))
+best = frontier.max_sharpe()
+print(best, round(best.sharpe_ratio(), 4))
+print(frontier.min_variance)
 ```
 
 ```text
-[0.1441 0.3211 0.3037 0.0348 0.1963] 0.11
-[0.1448 0.3322 0.3125 0.0063 0.2043] 0.15
-0.8964 [0.1306 0.0965 0.1256 0.612  0.0352]
-0.0774 [0.1158 0.     0.0437 0.8405 0.    ]
+FrontierPoint(return=0.11, volatility=0.146284, lamb=0.324735, weights=[0.1441, 0.3211, 0.3037, 0.0348, 0.1963])
+FrontierPoint(return=0.111666, volatility=0.15, lamb=0.336081, weights=[0.1448, 0.3322, 0.3125, 0.0063, 0.2043])
+FrontierPoint(return=0.076244, volatility=0.0850549, lamb=0.0948838, weights=[0.1306, 0.0965, 0.1256, 0.612 , 0.0352]) 0.8964
+FrontierPoint(return=0.0640638, volatility=0.0773622, lamb=0, weights=[0.1158, 0.    , 0.0437, 0.8405, 0.    ])
 ```
 
-`at_lambda(lam)` gives the portfolio at a given risk aversion, and
-`turning_points` the turning points themselves, each with its `lamb`, its
-`weights` and the mask of `free` assets.
+`at_return`, `at_volatility`, `at_lambda`, `max_sharpe` and `min_variance` each
+return a `FrontierPoint` with its `weights`, `expected_return`, `variance`,
+`volatility`, `sharpe_ratio(rf)` and `lamb`, the `lambda` at which the
+portfolio is optimal (exact between turning points, where the weights are
+affine in `lambda`). Iterating the frontier yields the same kind of point for
+each turning point, and `turning_points` holds the turning points themselves,
+each with its `lamb`, its `weights` and the mask of `free` assets.
+
+## Recipes
+
+Each of these is a frontier portfolio, found exactly by one of the lookups above.
+
+```python
+rf = 0.03
+tangency = frontier.max_sharpe(rf)  # maximal (return - rf) / volatility
+print(tangency, round(tangency.sharpe_ratio(rf), 4))
+
+# least volatile with a return of at least 5%
+print(frontier.at_return(max(0.05, frontier.returns.min())))
+
+# highest return within a volatility budget of 12%
+print(frontier.at_volatility(min(0.12, frontier.volatility.max())))
+
+# best mean-variance utility  mean'w - gamma/2 w'Sigma w  for risk aversion gamma = 4
+print(frontier.at_lambda(1 / 4))
+
+# growth-optimal (Kelly) portfolio, to second order: gamma = 1
+print(frontier.at_lambda(1.0))
+
+# maximum return: the first point of the frontier
+print(next(iter(frontier)))
+```
+
+```text
+FrontierPoint(return=0.0891827, volatility=0.104065, lamb=0.182986, weights=[0.1358, 0.1826, 0.1939, 0.3908, 0.0969]) 0.5687
+FrontierPoint(return=0.0640638, volatility=0.0773622, lamb=0, weights=[0.1158, 0.    , 0.0437, 0.8405, 0.    ])
+FrontierPoint(return=0.0976156, volatility=0.12, lamb=0.240407, weights=[0.1392, 0.2387, 0.2383, 0.2466, 0.1372])
+FrontierPoint(return=0.0990244, volatility=0.122845, lamb=0.25, weights=[0.1397, 0.2481, 0.2458, 0.2225, 0.1439])
+FrontierPoint(return=0.129618, volatility=0.209111, lamb=1, weights=[0.    , 0.5   , 0.0096, 0.    , 0.4904])
+FrontierPoint(return=0.14, volatility=0.3, lamb=inf, weights=[0., 0., 0., 0., 1.])
+```
+
+- **Tangency portfolio.** The excess return is `(mean - rf)' w`: capital not
+  invested in the assets earns `rf`. For a fully invested portfolio that is
+  `return - rf`; a dollar-neutral one is unaffected by `rf`. A higher `rf` moves
+  the tangency portfolio up the frontier. Once `rf` reaches the return of the
+  minimum-variance portfolio the tangency lies on the inefficient half of the
+  frontier, which is not traced: `max_sharpe` then warns and returns the best
+  traced portfolio.
+- **Return floor, volatility budget.** Clamping the target to the frontier's
+  range is all it takes: below the return of the minimum-variance portfolio the
+  floor does not bind, and above the largest volatility the budget does not.
+- **Risk aversion.** The frontier solves `min w'Sigma w / 2 - lambda mean'w`,
+  which is the mean-variance utility `mean'w - gamma/2 w'Sigma w` at
+  `lambda = 1 / gamma`.
+- **Kelly.** The expected log growth is `mean'w - 1/2 w'Sigma w` to second order,
+  the utility above at `gamma = 1`. With returns in excess of a risk-free rate the
+  answer is the same on a fully invested frontier, where `rf * sum(w)` is constant. Both
+  readings of `lambda` assume no linear term (`CLA(q=...)`).
 
 ## Tables and plots
 

@@ -37,7 +37,7 @@ def variance_coefficients(
 
 def segment_max_sharpe(
     mean: NDArray[np.float64], covariance: Covariance, w0: NDArray[np.float64], w1: NDArray[np.float64]
-) -> tuple[float, NDArray[np.float64]]:
+) -> tuple[float, float]:
     """Closed-form maximum Sharpe ratio on the affine segment between two points.
 
     Parametrise the segment as ``w(t) = (1 - t) w0 + t w1`` for ``t`` in
@@ -60,8 +60,8 @@ def segment_max_sharpe(
         w1: Weights at the ``t = 1`` end of the segment.
 
     Returns:
-        Tuple of the maximal Sharpe ratio on the segment and its weights; the
-        ratio is NaN if the variance vanishes at every candidate.
+        Tuple of the maximal Sharpe ratio on the segment and its position ``t``;
+        the ratio is NaN if the variance vanishes at every candidate.
 
     """
     delta = w1 - w0
@@ -82,13 +82,13 @@ def segment_max_sharpe(
         if 0.0 < t_star < 1.0:
             candidates.append(t_star)
 
-    best: tuple[float, NDArray[np.float64]] = (np.nan, w0)
+    best: tuple[float, float] = (np.nan, 0.0)
     for t in candidates:
         variance = c0 + c1 * t + c2 * t * t
         if variance > 0.0:
             sharpe = (a0 + a1 * t) / np.sqrt(variance)
             if np.isnan(best[0]) or sharpe > best[0]:
-                best = (float(sharpe), w0 + t * delta)
+                best = (float(sharpe), float(t))
     return best
 
 
@@ -108,30 +108,38 @@ def first_crossing(c0: float, c1: float, c2: float, goal: float, tol: float) -> 
     return hits[0] if hits else None
 
 
-def _between(w0: NDArray[np.float64], w1: NDArray[np.float64], t: float) -> NDArray[np.float64]:
+def between(w0: NDArray[np.float64], w1: NDArray[np.float64], t: float) -> NDArray[np.float64]:
     """Return ``(1 - t) w0 + t w1``."""
     return np.asarray((1.0 - t) * w0 + t * w1)
 
 
-def maximum_sharpe(
+def locate_max_sharpe(
     mean: NDArray[np.float64], covariance: Covariance, weights: NDArray[np.float64], sharpe: NDArray[np.float64]
-) -> tuple[float, NDArray[np.float64]]:
-    """Return the largest Sharpe ratio over the points and segments, and its weights.
+) -> tuple[int, float]:
+    """Locate the largest Sharpe ratio over the points and segments (see :meth:`cvxcla.types.Frontier.max_sharpe`).
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
 
     Raises:
         ValueError: If no point of the frontier has positive variance.
     """
-    points = [(float(ratio), w) for ratio, w in zip(sharpe, weights, strict=True)]
+    points = [(float(ratio), i, 0.0) for i, ratio in enumerate(sharpe)]
     segments = [segment_max_sharpe(mean, covariance, w0, w1) for w0, w1 in itertools.pairwise(weights)]
-    candidates = [(ratio, w) for ratio, w in points + segments if not np.isnan(ratio)]
+    candidates = points + [(ratio, i, t) for i, (ratio, t) in enumerate(segments)]
+    candidates = [c for c in candidates if not np.isnan(c[0])]
     if not candidates:
         msg = "The Sharpe ratio is undefined: no frontier point has positive variance"
         raise ValueError(msg)
-    return max(candidates, key=lambda item: item[0])
+    _, i, t = max(candidates, key=lambda item: item[0])
+    return i, t
 
 
-def weights_at_return(weights: NDArray[np.float64], returns: NDArray[np.float64], target: float) -> NDArray[np.float64]:
-    """Return the weights with expected return ``target`` (see :meth:`cvxcla.types.Frontier.at_return`).
+def locate_return(returns: NDArray[np.float64], target: float) -> tuple[int, float]:
+    """Locate the point with expected return ``target`` (see :meth:`cvxcla.types.Frontier.at_return`).
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
 
     Raises:
         ValueError: If ``target`` is outside the range of ``returns``.
@@ -141,22 +149,24 @@ def weights_at_return(weights: NDArray[np.float64], returns: NDArray[np.float64]
         span = f"[{returns.min():.6g}, {returns.max():.6g}]"
         msg = f"target return {target:.6g} is outside the frontier's range {span}"
         raise ValueError(msg)
-    for i, (w0, w1) in enumerate(itertools.pairwise(weights)):
-        r0, r1 = returns[i], returns[i + 1]
+    for i, (r0, r1) in enumerate(itertools.pairwise(returns)):
         if min(r0, r1) - slack <= target <= max(r0, r1) + slack and r0 != r1:
-            return _between(w0, w1, float(np.clip((target - r0) / (r1 - r0), 0.0, 1.0)))
+            return i, float(np.clip((target - r0) / (r1 - r0), 0.0, 1.0))
     # The return is flat across the frontier (or it has one point), so any point will do.
-    return np.asarray(weights[0])
+    return 0, 0.0
 
 
-def weights_at_volatility(
+def locate_volatility(
     covariance: Covariance,
     weights: NDArray[np.float64],
     volatility: NDArray[np.float64],
     lowest: float,
     target: float,
-) -> NDArray[np.float64]:
-    """Return the first weights, from the maximum-return end, with volatility ``target``.
+) -> tuple[int, float]:
+    """Locate the first point, from the maximum-return end, with volatility ``target``.
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
 
     Raises:
         ValueError: If ``target`` is outside ``[lowest, max(volatility)]``.
@@ -168,15 +178,18 @@ def weights_at_volatility(
         raise ValueError(msg)
     goal = target * target
     tol = 1e-12 * max(1.0, goal)
-    for w0, w1 in itertools.pairwise(weights):
+    for i, (w0, w1) in enumerate(itertools.pairwise(weights)):
         hit = first_crossing(*variance_coefficients(covariance, w0, w1), goal, tol)
         if hit is not None:
-            return _between(w0, w1, float(np.clip(hit, 0.0, 1.0)))
-    return np.asarray(weights[int(np.argmin(np.abs(volatility - target)))])
+            return i, float(np.clip(hit, 0.0, 1.0))
+    return int(np.argmin(np.abs(volatility - target))), 0.0
 
 
-def weights_at_lambda(weights: NDArray[np.float64], lambdas: NDArray[np.float64], lamb: float) -> NDArray[np.float64]:
-    """Return the weights at ``lamb``, affine between turning points (see :meth:`cvxcla.types.Frontier.at_lambda`).
+def locate_lambda(lambdas: NDArray[np.float64], lamb: float) -> tuple[int, float]:
+    """Locate the point at ``lamb``, affine between turning points (see :meth:`cvxcla.types.Frontier.at_lambda`).
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
 
     Raises:
         ValueError: If a point has no ``lambda``, or ``lamb`` is outside the traced range.
@@ -189,21 +202,25 @@ def weights_at_lambda(weights: NDArray[np.float64], lambdas: NDArray[np.float64]
         raise ValueError(msg)
     i = int(np.flatnonzero(lambdas <= lamb)[0])
     if i == 0 or lambdas[i] == lamb or not np.isfinite(lambdas[i - 1]):
-        return np.asarray(weights[i])
+        return i, 0.0
     hi, lo = lambdas[i - 1], lambdas[i]
-    return _between(weights[i - 1], weights[i], float((hi - lamb) / (hi - lo)))
+    return i - 1, float((hi - lamb) / (hi - lo))
 
 
-def minimum_variance(
+def locate_min_variance(
     covariance: Covariance, weights: NDArray[np.float64], variance: NDArray[np.float64]
-) -> tuple[float, NDArray[np.float64]]:
-    """Return the smallest variance over the points and segments, and its weights."""
+) -> tuple[int, float]:
+    """Locate the smallest variance over the points and segments (see :attr:`cvxcla.types.Frontier.min_variance`).
+
+    Returns:
+        ``(i, t)``: the point is ``(1 - t) w_i + t w_{i+1}``; ``t = 0`` names point ``i`` itself.
+    """
     k = int(np.argmin(variance))
-    best: tuple[float, NDArray[np.float64]] = (float(variance[k]), np.asarray(weights[k]))
-    for w0, w1 in itertools.pairwise(weights):
+    lowest, best = float(variance[k]), (k, 0.0)
+    for i, (w0, w1) in enumerate(itertools.pairwise(weights)):
         c0, c1, c2 = variance_coefficients(covariance, w0, w1)
         if c2 > 0.0:
             t = -c1 / (2.0 * c2)
-            if 0.0 < t < 1.0 and c0 + c1 * t + c2 * t * t < best[0]:
-                best = (c0 + c1 * t + c2 * t * t, _between(w0, w1, t))
+            if 0.0 < t < 1.0 and c0 + c1 * t + c2 * t * t < lowest:
+                lowest, best = c0 + c1 * t + c2 * t * t, (i, float(t))
     return best

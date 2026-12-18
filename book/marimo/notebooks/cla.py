@@ -174,7 +174,7 @@ def track_records(frontier, returns):
     matrix = returns.drop("date").to_numpy()
     n = matrix.shape[1]
 
-    _, max_sharpe = frontier.max_sharpe
+    max_sharpe = frontier.max_sharpe().weights
     # Frontier order runs from maximum return towards minimum variance, but read
     # the minimiser off the variance vector rather than relying on that order.
     min_variance = frontier.weights[int(np.argmin(frontier.variance))]

@@ -195,10 +195,10 @@ cla = CLA(
 frontier = cla.frontier
 
 # Get the maximum Sharpe ratio portfolio
-max_sharpe_ratio, max_sharpe_weights = frontier.max_sharpe
-print(f"Maximum Sharpe ratio: {max_sharpe_ratio:.6f}")
+best = frontier.max_sharpe()
+print(f"Maximum Sharpe ratio: {best.sharpe_ratio():.6f}")
 # Print first few weights to avoid long output
-print(f"First 3 weights: {max_sharpe_weights[:3]}")
+print(f"First 3 weights: {best.weights[:3]}")
 ```
 
 ```result
@@ -215,7 +215,7 @@ The same problem reads more declaratively through the fluent builder, reached vi
 built = CLA.problem(mean, covariance).long_only().budget().trace()
 
 # Pure sugar over the constructor: it returns the identical frontier.
-assert built.frontier.max_sharpe[0] == cla.frontier.max_sharpe[0]
+assert built.frontier.max_sharpe().sharpe_ratio() == cla.frontier.max_sharpe().sharpe_ratio()
 ```
 
 `.bounds`, `.equality`, and `.inequality` add general bounds and constraints, as in
