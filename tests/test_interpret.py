@@ -178,10 +178,14 @@ class TestAtTarget:
             frontier = cla.frontier
             lo, hi = frontier.returns.min(), frontier.returns.max()
             for target in np.linspace(lo, hi, 7):
-                w = frontier.at_return(target)
-                assert np.isclose(frontier.mean @ w, target, atol=1e-12)
+                ret, vol, w = frontier.at_return(target)
+                assert np.isclose(ret, target, atol=1e-12)
+                assert ret == pytest.approx(frontier.mean @ w, abs=1e-15)
+                assert vol == pytest.approx(np.sqrt(w @ cla.covariance @ w), abs=1e-15)
+                assert isinstance(ret, float)
+                assert isinstance(vol, float)
                 assert np.isclose(w.sum(), 1.0)
-            np.testing.assert_allclose(frontier.at_return(lo), frontier.weights[-1], atol=1e-12)
+            np.testing.assert_allclose(frontier.at_return(lo)[2], frontier.weights[-1], atol=1e-12)
 
     def test_at_volatility(self, small, sector):
         """The portfolio has the target volatility, from the minimum to the maximum."""
@@ -189,26 +193,31 @@ class TestAtTarget:
             frontier = cla.frontier
             lo, hi = np.sqrt(frontier.min_variance[0]), frontier.volatility.max()
             for target in np.linspace(lo, hi, 7):
-                w = frontier.at_volatility(target)
-                assert np.isclose(np.sqrt(w @ cla.covariance @ w), target, atol=1e-10)
+                ret, vol, w = frontier.at_volatility(target)
+                assert np.isclose(vol, target, atol=1e-10)
+                assert vol == pytest.approx(np.sqrt(w @ cla.covariance @ w), abs=1e-15)
+                assert ret == pytest.approx(frontier.mean @ w, abs=1e-15)
 
     def test_at_volatility_picks_the_higher_return(self, two_points):
         """When two frontier portfolios share a volatility, the higher-return one is returned."""
         vol = 0.2  # w = (1, 0) at the end, and a point near the 0.3 end of the segment
-        w = two_points.at_volatility(vol)
+        ret, _, w = two_points.at_volatility(vol)
         assert np.isclose(np.sqrt(w @ two_points.covariance @ w), vol)
-        assert two_points.mean @ w > 0.1 + 1e-6
+        assert ret > 0.1 + 1e-6
 
     def test_at_lambda(self, sector):
         """At a turning point the weights are its own; between two, they satisfy the KKT conditions."""
         frontier = sector.frontier
         for point in sector.turning_points[1:]:
-            np.testing.assert_allclose(frontier.at_lambda(point.lamb), point.weights, atol=1e-12)
-        np.testing.assert_allclose(frontier.at_lambda(1e6), sector.turning_points[1].weights)
-        np.testing.assert_allclose(frontier.at_lambda(np.inf), sector.turning_points[0].weights)
+            ret, vol, w = frontier.at_lambda(point.lamb)
+            np.testing.assert_allclose(w, point.weights, atol=1e-12)
+            assert np.isclose(ret, point.mean(frontier.mean))
+            assert np.isclose(vol, np.sqrt(point.variance(frontier.covariance)))
+        np.testing.assert_allclose(frontier.at_lambda(1e6)[2], sector.turning_points[1].weights)
+        np.testing.assert_allclose(frontier.at_lambda(np.inf)[2], sector.turning_points[0].weights)
         for upper, lower in zip(sector.turning_points[1:-1], sector.turning_points[2:], strict=True):
             lam = 0.5 * (upper.lamb + lower.lamb)
-            w = frontier.at_lambda(lam)
+            _, _, w = frontier.at_lambda(lam)
             # On the free assets of the segment, Sigma w - lam mean + nu 1 + eta g = 0 for one (nu, eta).
             free = lower.free & upper.free
             grad = (sector.covariance @ w - lam * sector.mean)[free]
@@ -228,8 +237,9 @@ class TestAtTarget:
     def test_single_point(self):
         """A one-point frontier answers with its only point."""
         frontier = Frontier(mean=MEAN, covariance=COV, frontier=[FrontierPoint(np.array([0.0, 1.0, 0.0]))])
-        np.testing.assert_allclose(frontier.at_return(0.2), [0.0, 1.0, 0.0])
-        np.testing.assert_allclose(frontier.at_volatility(0.3), [0.0, 1.0, 0.0])
+        for ret, vol, w in (frontier.at_return(0.2), frontier.at_volatility(0.3)):
+            np.testing.assert_allclose(w, [0.0, 1.0, 0.0])
+            assert (ret, vol) == pytest.approx((0.2, 0.3))
 
     def test_out_of_range(self, small):
         """A target outside the frontier is refused with its range."""

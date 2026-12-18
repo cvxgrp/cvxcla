@@ -75,11 +75,11 @@ The frontier is exact between turning points, so a portfolio for a target
 return, volatility or `lambda` is found in closed form, not by a new solve:
 
 ```python
-w = frontier.at_return(0.11)
-print(np.round(w, 4), round(float(mean @ w), 6))
+ret, vol, w = frontier.at_return(0.11)
+print(np.round(w, 4), round(ret, 6), round(vol, 6))
 
-w = frontier.at_volatility(0.15)
-print(np.round(w, 4), round(float(np.sqrt(w @ covariance @ w)), 6))
+ret, vol, w = frontier.at_volatility(0.15)
+print(np.round(w, 4), round(ret, 6), round(vol, 6))
 
 sharpe, w = frontier.max_sharpe
 print(round(sharpe, 4), np.round(w, 4))
@@ -89,10 +89,19 @@ print(round(float(np.sqrt(variance)), 4), np.round(w, 4))
 ```
 
 ```text
-[0.1441 0.3211 0.3037 0.0348 0.1963] 0.11
-[0.1448 0.3322 0.3125 0.0063 0.2043] 0.15
+[0.1441 0.3211 0.3037 0.0348 0.1963] 0.11 0.146284
+[0.1448 0.3322 0.3125 0.0063 0.2043] 0.111666 0.15
 0.8964 [0.1306 0.0965 0.1256 0.612  0.0352]
 0.0774 [0.1158 0.     0.0437 0.8405 0.    ]
+```
+
+`at_return`, `at_volatility` and `at_lambda` all return the same triple
+`(expected_return, volatility, weights)`. For the least-volatile portfolio with
+a return of *at least* `r`, clamp the target to the frontier's range: below the
+return of the minimum-variance portfolio the floor does not bind.
+
+```python
+ret, vol, w = frontier.at_return(max(r, frontier.returns.min()))
 ```
 
 `at_lambda(lam)` gives the portfolio at a given risk aversion, and

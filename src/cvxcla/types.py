@@ -447,7 +447,12 @@ class Frontier:
             msg = "The frontier has no points"
             raise ValueError(msg)
 
-    def at_return(self, target: float) -> np.ndarray:
+    def _portfolio(self, weights: np.ndarray) -> tuple[float, float, np.ndarray]:
+        """Score ``weights`` as ``(expected return, volatility, weights)``, the shape every ``at_*`` lookup returns."""
+        variance = float(weights @ covariance_matvec(self.covariance, weights))
+        return float(self.mean @ weights), float(np.sqrt(max(variance, 0.0))), weights
+
+    def at_return(self, target: float) -> tuple[float, float, np.ndarray]:
         """Return the frontier portfolio with expected return ``target``.
 
         The weights are affine along each segment between turning points, and so is
@@ -459,7 +464,7 @@ class Frontier:
             target: The expected return, between the frontier's smallest and largest.
 
         Returns:
-            The weights of the frontier portfolio with that expected return.
+            Tuple of the portfolio's expected return, its volatility and its weights.
 
         Raises:
             ValueError: If the frontier is empty or ``target`` is outside its range of returns.
@@ -470,14 +475,16 @@ class Frontier:
             >>> mean = np.array([0.10, 0.20, 0.15])
             >>> covariance = np.diag([0.04, 0.09, 0.0625])
             >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
-            >>> w = frontier.at_return(0.15)
-            >>> float(np.round(mean @ w, 12))
+            >>> ret, vol, w = frontier.at_return(0.15)
+            >>> round(ret, 12)
             0.15
+            >>> bool(np.isclose(vol, np.sqrt(w @ covariance @ w)))
+            True
         """
         self._require_points()
-        return weights_at_return(self.weights, self.returns, target)
+        return self._portfolio(weights_at_return(self.weights, self.returns, target))
 
-    def at_volatility(self, target: float) -> np.ndarray:
+    def at_volatility(self, target: float) -> tuple[float, float, np.ndarray]:
         """Return the frontier portfolio with volatility ``target``.
 
         Along each segment the variance is quadratic in the position, so the
@@ -491,7 +498,7 @@ class Frontier:
                 smallest and largest.
 
         Returns:
-            The weights of the frontier portfolio with that volatility.
+            Tuple of the portfolio's expected return, its volatility and its weights.
 
         Raises:
             ValueError: If the frontier is empty or ``target`` is outside its range of volatilities.
@@ -502,15 +509,17 @@ class Frontier:
             >>> mean = np.array([0.10, 0.20, 0.15])
             >>> covariance = np.diag([0.04, 0.09, 0.0625])
             >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
-            >>> w = frontier.at_volatility(0.2)
-            >>> float(np.round(np.sqrt(w @ covariance @ w), 12))
+            >>> ret, vol, w = frontier.at_volatility(0.2)
+            >>> round(vol, 12)
             0.2
+            >>> bool(np.isclose(ret, mean @ w))
+            True
         """
         self._require_points()
         lowest = float(np.sqrt(max(self.min_variance[0], 0.0)))
-        return weights_at_volatility(self.covariance, self.weights, self.volatility, lowest, target)
+        return self._portfolio(weights_at_volatility(self.covariance, self.weights, self.volatility, lowest, target))
 
-    def at_lambda(self, lamb: float) -> np.ndarray:
+    def at_lambda(self, lamb: float) -> tuple[float, float, np.ndarray]:
         """Return the frontier portfolio at risk-aversion parameter ``lamb``.
 
         ``lambda`` is the weight on the expected return in ``w^T Sigma w / 2 - lambda
@@ -522,7 +531,7 @@ class Frontier:
             lamb: A non-negative ``lambda`` within the traced range.
 
         Returns:
-            The weights of the frontier portfolio at ``lamb``.
+            Tuple of the portfolio's expected return, its volatility and its weights.
 
         Raises:
             ValueError: If the frontier has no turning points (an interpolated one), or
@@ -534,11 +543,14 @@ class Frontier:
             >>> mean = np.array([0.10, 0.20, 0.15])
             >>> covariance = np.diag([0.04, 0.09, 0.0625])
             >>> frontier = CLA.problem(mean, covariance).long_only().budget().trace().frontier
-            >>> bool(np.allclose(frontier.at_lambda(0.0), frontier.weights[-1]))
+            >>> ret, vol, w = frontier.at_lambda(0.0)
+            >>> bool(np.allclose(w, frontier.weights[-1]))
+            True
+            >>> bool(np.isclose(vol, frontier.volatility[-1]))
             True
         """
         self._require_points()
-        return weights_at_lambda(self.weights, self.lambdas, lamb)
+        return self._portfolio(weights_at_lambda(self.weights, self.lambdas, lamb))
 
     @property
     def min_variance(self) -> tuple[float, np.ndarray]:
