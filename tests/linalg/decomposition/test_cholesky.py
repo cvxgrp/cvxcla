@@ -186,16 +186,23 @@ def test_cholesky_solve_rejects_a_non_finite_matrix() -> None:
             cholesky_solve(np.array([[4.0, bad], [bad, 5.0]]), np.ones(2))
 
 
-def test_cholesky_solve_matches_cho_factor_bit_for_bit() -> None:
-    """The direct LAPACK calls give the same bits as scipy.linalg.cho_factor / cho_solve."""
+def test_cholesky_solve_matches_cho_factor() -> None:
+    """The direct LAPACK calls agree with scipy.linalg.cho_factor / cho_solve to rounding.
+
+    Not bit for bit: cho_solve's internal path can change between SciPy releases
+    (1.18 differs from 1.17 by ~1e-14 relative on this system), so equality is
+    checked to a tolerance far below any real discrepancy.
+    """
     from scipy.linalg import cho_factor, cho_solve
 
     rng = np.random.default_rng(7)
     a = rng.standard_normal((9, 9))
     matrix = a @ a.T + np.eye(9)
     rhs = rng.standard_normal((9, 3))
-    assert np.array_equal(cholesky_solve(matrix, rhs), cho_solve(cho_factor(matrix), rhs))
-    assert np.array_equal(cholesky_solve(matrix, rhs[:, 0]), cho_solve(cho_factor(matrix), rhs[:, 0]))
+    np.testing.assert_allclose(cholesky_solve(matrix, rhs), cho_solve(cho_factor(matrix), rhs), rtol=1e-12, atol=0)
+    np.testing.assert_allclose(
+        cholesky_solve(matrix, rhs[:, 0]), cho_solve(cho_factor(matrix), rhs[:, 0]), rtol=1e-12, atol=0
+    )
 
 
 @pytest.mark.parametrize("have_scipy", [True, False])
