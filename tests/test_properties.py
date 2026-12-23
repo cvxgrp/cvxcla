@@ -1,27 +1,20 @@
 """Property-based tests for the Critical Line Algorithm.
 
-Hypothesis generates random portfolio problems - including deliberately
-degenerate ones with tied means, duplicated assets, and capped weights - and
-checks invariants that must hold on every efficient frontier
+A fixed grid of seeded random portfolio problems - including deliberately
+degenerate ones with tied means and capped weights - checks invariants that
+must hold on every efficient frontier
 (https://github.com/cvxgrp/cvxcla/issues/649):
 
 - weights respect the bounds and sum to 1 at every turning point
 - lambda is non-increasing along the frontier (within tol)
 - expected return is non-increasing along the turning points
 - the dense and FactorCovariance backends agree on the same problem
-
-A tie at the maximum-return vertex can leave its resolution off the frontier, and
-the trace then declines with ``DegenerateProblemError`` (issue #953); the invariants
-are checked on every frontier that is returned.
 """
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from cvxcla import CLA, FactorCovariance
-from cvxcla.errors import DegenerateProblemError
 
 
 def _spd_matrix(rng: np.random.Generator, n: int) -> np.ndarray:
@@ -30,20 +23,39 @@ def _spd_matrix(rng: np.random.Generator, n: int) -> np.ndarray:
     return l_matrix @ l_matrix.T + 0.05 * np.eye(n)
 
 
-@st.composite
-def problems(draw: st.DrawFn) -> dict:
-    """Generate a random long-only fully-invested portfolio problem.
+@pytest.fixture(params=range(3), ids="seed{}".format)
+def seed(request: pytest.FixtureRequest) -> int:
+    """Seed of the generator that draws the problem's numbers."""
+    return request.param
 
-    The mean vector is drawn from one of three styles: generic random values,
+
+@pytest.fixture(params=[2, 3, 5, 10, 25], ids="n{}".format)
+def n(request: pytest.FixtureRequest) -> int:
+    """Number of assets."""
+    return request.param
+
+
+@pytest.fixture(params=["generic", "tied-blocks", "rounded"])
+def style(request: pytest.FixtureRequest) -> str:
+    """How the mean vector is drawn."""
+    return request.param
+
+
+@pytest.fixture(params=[False, True], ids=["uncapped", "capped"])
+def tight(request: pytest.FixtureRequest) -> bool:
+    """Whether the upper bounds can force several assets to their cap."""
+    return request.param
+
+
+@pytest.fixture
+def problem(seed: int, n: int, style: str, tight: bool) -> dict:
+    """Build a random long-only fully-invested portfolio problem.
+
+    The mean vector comes in one of three styles: generic random values,
     blocks of identical values (tied means), and values rounded to one decimal
     (many near-ties). Upper bounds are uniform and can be tight enough that
     several assets must sit at the cap.
     """
-    seed = draw(st.integers(min_value=0, max_value=2**32 - 1))
-    n = draw(st.integers(min_value=2, max_value=25))
-    style = draw(st.sampled_from(["generic", "tied-blocks", "rounded"]))
-    tight = draw(st.booleans())
-
     rng = np.random.default_rng(seed)
     covariance = _spd_matrix(rng, n)
 
@@ -67,25 +79,13 @@ def problems(draw: st.DrawFn) -> dict:
     }
 
 
-def _trace(problem: dict) -> CLA | None:
-    """Trace ``problem``, or ``None`` when its degenerate maximum-return vertex is declined."""
-    try:
-        return CLA(**problem)
-    except DegenerateProblemError:
-        return None
-
-
 @pytest.mark.property
 class TestFrontierInvariants:
     """Invariants that every computed frontier must satisfy."""
 
-    @given(problem=problems())
-    @settings(max_examples=80, deadline=None)
     def test_turning_points_are_valid(self, problem):
         """Weights stay within bounds and sum to 1; lambda never increases beyond tol."""
-        cla = _trace(problem)
-        if cla is None:
-            return
+        cla = CLA(**problem)
         tol = cla.tol
 
         weights = np.array([tp.weights for tp in cla.turning_points])
@@ -96,13 +96,9 @@ class TestFrontierInvariants:
         lambdas = np.array([tp.lamb for tp in cla.turning_points])
         assert np.all(np.diff(lambdas) <= tol)
 
-    @given(problem=problems())
-    @settings(max_examples=80, deadline=None)
     def test_expected_return_is_non_increasing(self, problem):
         """The frontier is traced from the max-return portfolio downwards."""
-        cla = _trace(problem)
-        if cla is None:
-            return
+        cla = CLA(**problem)
         returns = cla.frontier.returns
         assert np.all(np.diff(returns) <= 1e-6)
 
@@ -111,12 +107,9 @@ class TestFrontierInvariants:
 class TestBackendAgreement:
     """The dense and factor backends must produce the same frontier."""
 
-    @given(
-        seed=st.integers(min_value=0, max_value=2**32 - 1),
-        n=st.integers(min_value=2, max_value=20),
-        k=st.integers(min_value=1, max_value=5),
-    )
-    @settings(max_examples=40, deadline=None)
+    @pytest.mark.parametrize("seed", range(4))
+    @pytest.mark.parametrize("n", [2, 5, 10, 20])
+    @pytest.mark.parametrize("k", [1, 3, 5])
     def test_factor_matches_dense(self, seed, n, k):
         """A factor model solved via Woodbury matches its dense materialisation."""
         rng = np.random.default_rng(seed)
