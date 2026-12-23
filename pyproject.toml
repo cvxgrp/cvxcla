@@ -53,7 +53,6 @@ dev = [
 test = [
     "pytest>=9.0",
     "pytest-timeout>=2.3",
-    "hypothesis>=6.100",
     "scipy>=1.11",
 ]
 
