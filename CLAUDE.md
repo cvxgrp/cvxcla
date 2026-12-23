@@ -46,8 +46,11 @@ despite living under `tests/`.
   (the `ProblemBuilder`/`LassoBuilder` fluent builders; `builder.py` is its
   public re-export), `types.py` (the result types: `Frontier` with its `summary`,
   `at_return`/`at_volatility`/`at_lambda`, `min_variance` and `to_polars`;
-  `FrontierPoint` and `TurningPoint` are defined in `_points.py`; the shared
-  naming and table helpers are in `_labels.py`), `errors.py` (the public exceptions, e.g.
+  `FrontierPoint` and `TurningPoint` are defined in `_points.py`; the closed-form
+  maths along a segment is in `_frontier_math.py`, and the summary table, `polars` frame
+  and `plotly` figure are laid out in `_frontier_view.py`; the shared
+  naming and table helpers are in `_labels.py`), `certificate.py` (the public KKT
+  certificate `certify`, a re-export of `_optimality.py`), `errors.py` (the public exceptions, e.g.
   `ProjectionError`), `pathtracer.py`, `first.py` (first turning point), `__init__.py`.
   The per-turning-point numeric kernels are factored out of `cla.py` into pure
   private modules: `_kkt.py` (`active_set`/`solve_kkt`, composed with the
@@ -56,7 +59,14 @@ despite living under `tests/`.
   `_projection.py` (`project_feasible` and its capped-simplex/alternating
   workers), and `_checks.py` (the `well_conditioned`/`guard_degeneracy`
   conditioning tests and the `check_feasible` constraint validation); the
-  first-vertex dispatch is `first.first_turning_point`. `cla.py` is the orchestrator that
+  first-vertex dispatch is `first.first_turning_point`. Around the trace, `_inputs.py`
+  copies and validates the constructor's inputs and drops redundant equality rows
+  (`own_inputs`, `check_shapes`, `independent_equalities`), `_units.py` puts the returns
+  and covariance in the problem's own units and bounds the multipliers' round-off
+  (`mean_shift`, `problem_scales`, `gamma_noise`), `_face.py` handles a start whose maximum
+  return is attained on a whole face (`tied_start`, `FaceShift`), and `_optimality.py` holds
+  the KKT check that ends every trace (`check_optimal`) and backs `certify`; it never
+  imports `cla.py`. `cla.py` is the orchestrator that
   wires them into the `ParametricProblem` hooks. Every linear program goes through
   `_lp.linprog`, a dense front end to HiGHS via `highspy` with the call shape and
   result fields of `scipy.optimize.linprog`; scipy itself is only the optional
@@ -67,10 +77,14 @@ despite living under `tests/`.
   and maps the turning points back to asset weights. `lasso.py` is factored the same
   way, over `_lasso.py` (the `LassoSegment`/`LassoState` kernel with
   `scan_events`/`solve_segment`) and `_lasso_validate.py` (the design, operator
-  and constraint input validators). Equality-constrained LASSO paths
-  (`Lasso(a=...)`, `A beta = 0`) bypass the homotopy: `_lasso_cla.py` traces one
+  and constraint input validators). Two routes bypass the homotopy. For homogeneous
+  equality rows with signs only (`Lasso(a=...)`, `A beta = 0`), `_lasso_cla.py` traces one
   leverage-capped `CLA` on `X^T X`, `X^T y` and rescales its turning points
-  (`beta = w / lam`), reading the penalty off the KKT system.
+  (`beta = w / lam`), reading the penalty off the KKT system. For finite bounds, `A beta = b`
+  with `b != 0`, and inequality rows that are not slack at `beta = 0` or come with equality
+  rows or bounds, `_lasso_bounded.py` (`bounded_path`) traces a CLA in the penalty form,
+  whose tilt is the penalty itself; it relaxes homogeneous rows and certifies the
+  extrapolated path with `kkt_violation`.
 - `tests/` — the project test suite (unit, property-based `test_properties.py`,
   benchmarks `tests/benchmarks/`). **Note:** `tests/test_rhiza_packaging.py`
   is Rhiza-owned; `make rhiza-test` runs the template's own structure,
