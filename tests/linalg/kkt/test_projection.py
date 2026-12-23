@@ -84,6 +84,7 @@ def test_affine_projection_rejects_length_mismatch() -> None:
 
 def test_affine_projection_factorises_gram_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Gram matrix is factorised on the first projection and reused afterwards."""
+    # Patched: factorising once instead of per projection changes the cost, not the result.
     module = importlib.import_module("cvxcla._linalg.kkt.projection")
     calls = 0
     real = module._factored_solver

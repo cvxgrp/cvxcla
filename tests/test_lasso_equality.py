@@ -236,6 +236,8 @@ class TestValidation:
         _assert_optimal(lasso, x, y, groups)
         assert np.allclose(lasso.path[-1].beta, _constrained_least_squares(x, y, groups))
 
+    # The next two tests patch the CLA: the inputs known to make it fail on this route fail by
+    # round-off, with an error whose type changes with a rotation of the data.
     def test_cla_failure_keeps_its_kind(self, monkeypatch):
         """A classified CLA failure is re-raised with the LASSO context and its own type."""
         import cvxcla._lasso_cla as lasso_cla

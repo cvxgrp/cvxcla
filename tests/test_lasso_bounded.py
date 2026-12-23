@@ -336,6 +336,18 @@ def _monotone(seed=7, n=100):
     return x, y - y.mean(), d
 
 
+def _close_knots(gap):
+    """A capped zero-sum fit with two correlations, hence two knots, about ``gap`` apart.
+
+    The homogeneous row is resolved by relaxations of 1e-6, 1e-7 and 1e-8 (relative), which
+    swap knots closer together than they move them.
+    """
+    y = np.array([1.0, 1.0 + gap, -0.4, -1.7])
+    n = len(y)
+    rows = {"a": np.ones((1, n)), "b": np.zeros(1), "lower": np.full(n, -0.5), "upper": np.full(n, 0.5)}
+    return np.eye(n), y, rows
+
+
 def _certified(lasso, x, y, a, b, g, h, lower, upper):
     """The largest optimality violation over the knots and the segment midpoints, by the LP certificate."""
     gram, xty = x.T @ x, x.T @ y
@@ -415,27 +427,21 @@ class TestHomogeneousRows:
         direct = Lasso(x, y, g=d, h=np.zeros(d.shape[0]))
         assert np.array_equal(_knots(built)[1], _knots(direct)[1])
 
-    def test_declined_when_the_relaxations_disagree(self, monkeypatch):
+    def test_declined_when_the_relaxations_disagree(self):
         """Relaxed traces with different numbers of knots, at every relaxation, cannot be extrapolated."""
-        x, y, d = _monotone()
-        real = bounded._trace
-        calls = []
-
-        def trace(*args):
-            calls.append(1)
-            knots = real(*args)
-            return knots[:-1] if len(calls) % 2 == 0 else knots  # the run relaxed by 2 eps loses a knot
-
-        monkeypatch.setattr(bounded, "_trace", trace)
+        x = np.array([[0.0, 2.0, 0.0], [2.0, 1.0, 2.0], [-2.0, -2.0, -2.0], [1.0, 0.0, 1.0], [2.0, 1.0, 2.0]])
+        x[3:, 2] += [1e-7, -1e-7]  # the last feature all but repeats the first
+        y = np.array([-1.0, 1.0, -2.0, -3.0, 0.0])
+        d = -np.diff(np.eye(3), axis=0)
         with pytest.raises(DegenerateProblemError, match="sequence of active sets depends on the relaxation"):
-            Lasso(x, y, g=d, h=np.zeros(d.shape[0]))
+            Lasso(x, y, g=d, h=np.zeros(2))
 
-    def test_declined_when_the_certificate_fails(self, monkeypatch):
-        """An extrapolated path that does not certify is not returned."""
-        x, y, d = _monotone()
-        monkeypatch.setattr(bounded, "kkt_violation", lambda *args: 1.0)
-        with pytest.raises(DegenerateProblemError, match="violates the optimality conditions"):
-            Lasso(x, y, g=d, h=np.zeros(d.shape[0]))
+    def test_declined_when_the_certificate_fails(self):
+        """Two knots closer than every relaxation swap at each one: the extrapolation does not certify."""
+        x, y, rows = _close_knots(1e-8)
+        with pytest.raises(DegenerateProblemError, match="violates the optimality conditions") as info:
+            Lasso(x, y, **rows)
+        assert str(info.value).count("violates the optimality conditions") == len(bounded.RELAXATIONS)
 
     def test_zero_correlation(self):
         """With ``X^T y = 0`` the rows ``beta <= 0, -beta <= 0`` give the knot ``(0, 0)`` (issue #982)."""
@@ -575,52 +581,24 @@ class TestRowsExcludingZero:
 class TestRelaxationLadder:
     """A path declined at one relaxation is traced again at the next, smaller one."""
 
-    def test_a_smaller_relaxation_resolves_a_swap(self, monkeypatch):
-        """Relaxed traces that part at the first relaxation are retried; the path is the same."""
-        x, y, d = _monotone()
-        want = Lasso(x, y, g=d, h=np.zeros(d.shape[0]))
-        real = bounded._trace
-        calls = []
+    def test_a_smaller_relaxation_resolves_a_swap(self):
+        """Knots ``1e-6`` apart swap at the first relaxation; the path returned is the exact one."""
+        x, y, rows = _close_knots(1e-6)
+        lasso = Lasso(x, y, **rows)
+        no_rows = np.zeros((0, len(y))), np.zeros(0)
+        worst = _certified(lasso, x, y, rows["a"], rows["b"], *no_rows, rows["lower"], rows["upper"])
+        assert worst < 1e-10  # a swap left in the path violates the conditions by about 1e-7
 
-        def trace(*args):
-            calls.append(1)
-            knots = real(*args)
-            return knots[:-1] if len(calls) == 2 else knots
-
-        monkeypatch.setattr(bounded, "_trace", trace)
-        got = Lasso(x, y, g=d, h=np.zeros(d.shape[0]))
-        assert len(calls) == 4
-        lam_want, beta_want = _knots(want)
-        lam_got, beta_got = _knots(got)
-        np.testing.assert_allclose(lam_got, lam_want, rtol=1e-9)
-        np.testing.assert_allclose(beta_got, beta_want, atol=1e-9 * np.abs(beta_want).max())
-
-    def test_declined_when_a_smaller_relaxation_cannot_start(self, monkeypatch):
+    def test_declined_when_a_smaller_relaxation_cannot_start(self):
         """An error of the CLA after the first relaxation ends the ladder and declines the problem."""
-        x, y, d = _monotone()
-        real = bounded._trace
-        calls = []
+        x, y, rows = _close_knots(3e-7)
+        with pytest.raises(DegenerateProblemError, match=r"violates the optimality conditions.*cannot start"):
+            Lasso(x, y, **rows)
 
-        def trace(*args):
-            calls.append(1)
-            if len(calls) == 3:
-                msg = "no start at this resolution"
-                raise InfeasibleProblemError(msg)
-            knots = real(*args)
-            return knots[:-1] if len(calls) == 2 else knots
-
-        monkeypatch.setattr(bounded, "_trace", trace)
-        with pytest.raises(DegenerateProblemError, match=r"depends on the relaxation.*cannot start"):
-            Lasso(x, y, g=d, h=np.zeros(d.shape[0]))
-
-    def test_an_error_at_the_first_relaxation_is_the_problems_own(self, monkeypatch):
+    def test_an_error_at_the_first_relaxation_is_the_problems_own(self):
         """At the first relaxation the CLA's error is raised as it is, not as a decline."""
-        x, y, d = _monotone()
-
-        def trace(*args):
-            msg = "the rows are infeasible"
-            raise InfeasibleProblemError(msg)
-
-        monkeypatch.setattr(bounded, "_trace", trace)
-        with pytest.raises(InfeasibleProblemError, match="the rows are infeasible"):
-            Lasso(x, y, g=d, h=np.zeros(d.shape[0]))
+        x, y = _data(30, N, 0)
+        g = np.vstack([np.eye(N)[0], -np.eye(N)[0]])  # beta_0 <= 0 against beta_0 >= 1
+        with pytest.raises(InfeasibleProblemError, match="could not be traced") as info:
+            Lasso(x, y, g=g, h=np.array([0.0, -1.0]))
+        assert "relaxed by" not in str(info.value)

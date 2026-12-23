@@ -5,7 +5,6 @@ including initialization, turning point computation, and frontier generation.
 """
 
 import itertools
-from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -75,43 +74,33 @@ class TestCLA:
             "b": b,
         }
 
-    @staticmethod
-    def _append_only_first(self, tp, tol=None):
-        """Keep only the first turning point, so the walk's state never changes."""
-        if not self.turning_points:
-            self.turning_points.append(tp)
-
     def test_iteration_cap_raises(self, simple_problem):
         """The safety cap raises if the event loop fails to terminate.
 
-        ``_append`` is patched to keep only the first turning point, so the last
-        turning point never changes: lambda is recomputed to the same positive
-        value every iteration. With the cycle check switched off (no ``state_key``)
-        the loop runs until the ``max_iterations`` guard fires (the ``RuntimeError``
-        in ``__post_init__``).
+        A ``step`` that goes nowhere leaves the walk firing the same event forever. With
+        the cycle check switched off (no ``state_key``) it runs into the iteration cap.
         """
-        with (
-            patch.object(CLA, "_append", self._append_only_first),
-            patch.object(CLA, "state_key", None),
-            pytest.raises(RuntimeError, match="failed to converge"),
-        ):
-            CLA(**simple_problem)
+
+        class Stuck(CLA):
+            state_key = None
+
+            def step(self, state, segment, sec, direction, lam):
+                return state
+
+        with pytest.raises(RuntimeError, match="failed to converge"):
+            Stuck(**simple_problem)
 
     def test_repeated_state_raises_cycle_error(self, simple_problem):
         """The same stuck walk is caught as a cycle at its first repeat, long before the cap."""
         calls = []
-        segment = CLA.segment
 
-        def counting_segment(self, state):
-            calls.append(state.lamb)
-            return segment(self, state)
+        class Stuck(CLA):
+            def step(self, state, segment, sec, direction, lam):
+                calls.append(lam)
+                return state
 
-        with (
-            patch.object(CLA, "_append", self._append_only_first),
-            patch.object(CLA, "segment", counting_segment),
-            pytest.raises(CycleError, match="already visited"),
-        ):
-            CLA(**simple_problem)
+        with pytest.raises(CycleError, match="already visited"):
+            Stuck(**simple_problem)
         assert len(calls) <= 3
 
     def test_cla_initialization(self, simple_problem):
@@ -461,11 +450,13 @@ class TestCLAErrors:
             free=np.array([False, False, False]),
         )
 
-        with (
-            patch.object(CLA, "_first_turning_point", return_value=bad_tp),
-            pytest.raises(RuntimeError, match=r"^All variables cannot be blocked$"),
-        ):
-            CLA(
+        class StartsBlocked(CLA):
+            def begin(self):
+                self.turning_points.append(bad_tp)
+                return np.inf, bad_tp
+
+        with pytest.raises(RuntimeError, match=r"^All variables cannot be blocked$"):
+            StartsBlocked(
                 mean=mean,
                 covariance=covariance,
                 lower_bounds=lower_bounds,

@@ -17,8 +17,8 @@ import numpy as np
 import pytest
 
 from cvxcla import CLA
-from cvxcla import pathtracer as pathtracer_module
 from cvxcla.certificate import OPTIMALITY_THRESHOLD, certify
+from cvxcla.pathtracer import trace
 
 
 def _rank_deficient(seed: int) -> dict[str, Any]:
@@ -42,28 +42,6 @@ TAILS = [pytest.param(_rank_deficient(seed), id=f"rank-deficient-{seed}") for se
 
 
 @pytest.mark.parametrize("problem", TAILS)
-def test_no_event_is_skipped_for_a_lower_one(monkeypatch: pytest.MonkeyPatch, problem: dict[str, Any]) -> None:
-    """Every fired event sits at the largest valid lambda, to round-off, however deep the tail."""
-    select = pathtracer_module.select_next_event
-    skipped: list[tuple[float, float]] = []
-    deepest = [np.inf]
-
-    def checked(l_mat: Any, lam: float, tol: float, scale: float = 1.0, floor: float = 0.0, prefer: Any = None) -> Any:
-        event = select(l_mat, lam, tol, scale, floor, prefer)
-        valid = l_mat[(l_mat <= lam) & (l_mat > floor)]
-        if event is not None and valid.size:
-            highest = float(valid.max())
-            deepest[0] = min(deepest[0], event[2] / highest if highest else 1.0)
-            if event[2] < highest * (1 - 1e-9):
-                skipped.append((event[2], highest))
-        return event
-
-    monkeypatch.setattr(pathtracer_module, "select_next_event", checked)
-    CLA(**problem)
-    assert not skipped
-
-
-@pytest.mark.parametrize("problem", TAILS)
 def test_the_tail_passes_the_check(problem: dict[str, Any]) -> None:
     """The frontier, down to lambda = 0, passes the optimality check."""
     cla = CLA(**problem)
@@ -71,17 +49,49 @@ def test_the_tail_passes_the_check(problem: dict[str, Any]) -> None:
     assert certify(cla).holds(OPTIMALITY_THRESHOLD)
 
 
-def test_the_window_floor_follows_the_first_event(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Until a trace's first event the window uses the natural scale; after it, the round-off floor."""
-    select = pathtracer_module.select_next_event
-    scales: list[tuple[float, float]] = []
+class _FixedEvents:
+    """A problem whose coordinates each fire once, at a given ``lambda``; it records the order."""
 
-    def recorded(l_mat: Any, lam: float, tol: float, scale: float = 1.0, floor: float = 0.0, prefer: Any = None) -> Any:
-        scales.append((scale, floor))
-        return select(l_mat, lam, tol, scale, floor, prefer)
+    def __init__(self, lambdas: list[float], lambda_scale: float) -> None:
+        self.lambdas = np.array(lambdas)
+        self.lambda_scale = lambda_scale
+        self.dimension = len(lambdas)
+        self.tol = 1e-5
+        self.order: list[int] = []
 
-    monkeypatch.setattr(pathtracer_module, "select_next_event", recorded)
-    cla = CLA(**_rank_deficient(180))  # starts through the face minimiser: two traces' calls
-    assert (cla.lambda_scale, 0.0) in scales
-    assert any(floor > 0 for _, floor in scales)
-    assert all(scale == floor for scale, floor in scales if floor > 0)
+    def begin(self) -> tuple[float, Any]:
+        """Start with every coordinate still to fire."""
+        return np.inf, np.ones(self.dimension, dtype=bool)
+
+    def segment(self, state: Any) -> Any:
+        """No segment data is needed."""
+
+    def event_matrix(self, state: Any, segment: Any) -> np.ndarray:
+        """One event per coordinate that has not fired."""
+        return np.where(state, self.lambdas, -np.inf)[:, None]
+
+    def step(self, state: Any, segment: Any, sec: int, direction: int, lam: float) -> Any:
+        """Fire ``sec``."""
+        self.order.append(sec)
+        return state & (np.arange(self.dimension) != sec)
+
+    def finish(self, state: Any, segment: Any) -> None:
+        """Nothing to record at the end."""
+
+
+def test_events_deep_in_the_tail_fire_in_order() -> None:
+    """Events a factor of four apart at 1e-12 of the first are not tied, so none is skipped."""
+    problem = _FixedEvents([1e-12, 4e-12, 1.0], lambda_scale=1.0)
+    trace(problem)
+    assert problem.order == [2, 1, 0]
+
+
+def test_the_first_event_is_picked_at_the_natural_scale() -> None:
+    """Before the first event the window is relative to ``lambda_scale``: these two are tied."""
+    problem = _FixedEvents([1.0, 1.0 + 1e-5], lambda_scale=1e6)
+    trace(problem)
+    assert problem.order[0] == 0
+    # At a scale of 1 the same two events are distinct, and the larger one fires first.
+    problem = _FixedEvents([1.0, 1.0 + 1e-5], lambda_scale=1.0)
+    trace(problem)
+    assert problem.order == [1, 0]
