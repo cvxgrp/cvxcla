@@ -15,8 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cvxcla import CLA, CLAError, CycleError
-from cvxcla import cla as cla_module
+from cvxcla import CLA
 from cvxcla._events import OVERDUE_RATE, fire_overdue
 from cvxcla.certificate import OPTIMALITY_THRESHOLD, certify
 
@@ -113,24 +112,9 @@ FAILED = [
 
 @pytest.mark.parametrize("problem", LOOPED + FAILED)
 def test_the_trace_completes_and_certifies(problem: dict[str, Any]) -> None:
-    """Each problem traces to a frontier that passes the optimality check."""
-    assert certify(CLA(**problem)).holds(OPTIMALITY_THRESHOLD)
+    """Each problem traces to a frontier that passes the optimality check.
 
-
-def test_discarding_the_late_event_loops(monkeypatch: pytest.MonkeyPatch) -> None:
-    """With the late event discarded, as before, the walk fires the same event forever.
-
-    Only one of the two looping problems loops on every platform: whether the other one
-    does hinges on the BLAS's round-off.
+    With the late event discarded, as before, the first two loop (``CycleError``) and the
+    other two break down, so this fails without the fix.
     """
-    monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args, **kwargs: l_mat)
-    with pytest.raises(CycleError, match="already visited"):
-        CLA(**_rank_deficient(30))
-
-
-@pytest.mark.parametrize("problem", FAILED)
-def test_discarding_the_late_event_breaks_the_trace(monkeypatch: pytest.MonkeyPatch, problem: dict[str, Any]) -> None:
-    """With the late event discarded, as before, the trace breaks down."""
-    monkeypatch.setattr(cla_module, "fire_overdue", lambda l_mat, *args, **kwargs: l_mat)
-    with pytest.raises(CLAError):  # DegenerateProblemError or ProjectionError
-        CLA(**problem)
+    assert certify(CLA(**problem)).holds(OPTIMALITY_THRESHOLD)

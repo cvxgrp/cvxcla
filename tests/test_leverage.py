@@ -261,6 +261,8 @@ class TestFirstVertexNetting:
         c = float(rng.uniform(1.2, 2.5))
         a, b = np.ones((1, n)), np.zeros(1)
 
+        # Patched: which optimal vertex HiGHS returns is its own choice. The spy proves that it
+        # is still the overlapping one, without which the test would check nothing.
         net = LeverageLift.net
         netted = []
 
@@ -282,6 +284,7 @@ class TestFirstVertexNetting:
         kwargs |= {"a": np.ones((1, n)), "b": np.ones(1), "leverage": 2.7}
         clean = CLA(**kwargs)
 
+        # Patched: an overlap at a chosen asset cannot be requested from the linear program.
         def overlapping(*args, **kw):
             tp = first_vertex_lp(*args, **kw)
             weights = tp.weights.copy()
@@ -461,6 +464,8 @@ def test_a_tied_leveraged_start_nets_its_legs():
         "b": np.ones(1),
         "leverage": rng.uniform(1.1, 2.0),
     }
+    # Patched: the overlapping legs live in the lifted problem and cancel in the asset weights,
+    # so the public frontier cannot show that they were netted.
     starts = []
     original = _LeveragedCLA._face_minimiser
 

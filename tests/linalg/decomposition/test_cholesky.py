@@ -146,6 +146,8 @@ def test_cholesky_solve_non_pd_falls_back_to_lu() -> None:
     np.testing.assert_allclose(cholesky_solve(matrix, rhs), np.array([2.0, 3.0]))
 
 
+# The tests below patch ``_HAVE_SCIPY`` on purpose: SciPy is optional but installed for the
+# tests, so its absence is simulated to run the NumPy-only path.
 @pytest.mark.parametrize("have_scipy", [True, False])
 def test_cholesky_solve_both_paths(monkeypatch: pytest.MonkeyPatch, have_scipy: bool) -> None:
     """The SciPy triangular path and the NumPy-only path solve the same PD system."""

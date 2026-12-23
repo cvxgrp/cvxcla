@@ -78,6 +78,9 @@ def test_the_program_finds_sign_feasible_multipliers() -> None:
     assert _margin(_optimality._vertex_multipliers(*args), args) >= 0
 
 
+# The tests below patch ``linprog`` on purpose: where HiGHS fails depends on its version and the
+# platform, so each kind of failure is simulated at the solver boundary. The two problems on
+# which it failed for real are certified through the public API above.
 def test_a_tolerance_at_which_highs_fails_is_retried_looser(monkeypatch: pytest.MonkeyPatch) -> None:
     """A status other than optimal at 1e-10 is HiGHS's failure, not the program's: 1e-9 is tried."""
     real = _optimality.linprog

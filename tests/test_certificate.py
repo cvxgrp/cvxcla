@@ -166,6 +166,8 @@ class TestBlocks:
         """Each point is tested on its own active set: blocks only share the arithmetic."""
         cla = CLA(**market | extra)
         whole = certify(cla)
+        # Patched: the block size is a memory setting with no public knob, and the public result
+        # must not depend on it.
         monkeypatch.setattr(_optimality, "_BLOCK_ENTRIES", 1)
         assert _optimality._width(N, 2) == 1
         single = certify(cla)
@@ -194,6 +196,8 @@ class TestBlocks:
 
     def test_points_are_drawn_one_block_at_a_time(self, market, monkeypatch):
         """The check never holds more than a block of points: they are made as the blocks need them."""
+        # Patched: how many points are held at once shows only in memory use, which is too noisy
+        # to measure on a problem this small.
         cla = CLA(**market)
         width = 3
         monkeypatch.setattr(_optimality, "_width", lambda n, rows: width)

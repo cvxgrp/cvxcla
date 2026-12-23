@@ -174,6 +174,7 @@ def _spd(n: int, seed: int) -> np.ndarray:
 @pytest.mark.parametrize("have_scipy", [True, False])
 def test_incremental_long_sweep_matches_dense(monkeypatch: pytest.MonkeyPatch, have_scipy: bool) -> None:
     """A long random insert/delete sweep tracks fresh solves on both the BLAS and the NumPy path."""
+    # Patched: SciPy is optional but installed for the tests, so its absence is simulated.
     monkeypatch.setattr(dense_module, "_HAVE_SCIPY", have_scipy)
     rng = np.random.default_rng(29)
     a = _spd(30, 29)
@@ -233,6 +234,7 @@ def test_incremental_unchanged_free_set_reuses_inverse(monkeypatch: pytest.Monke
     free = np.array([0, 2, 4])
     inc.solve_free(free, np.ones(3))
 
+    # Patched: reusing the inverse changes the cost, not the result.
     def fail(_cur: np.ndarray) -> None:
         """Stand in for ``_refactor``; any call fails the test."""
         raise AssertionError("refactorised an unchanged free set")  # noqa: TRY003

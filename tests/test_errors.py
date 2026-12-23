@@ -229,6 +229,7 @@ class TestNumerical:
 
     def test_linear_program_failure(self, market, monkeypatch):
         """A linear program that stops for another reason is a numerical failure."""
+        # Patched: HiGHS solves every well-formed program here, so its failure has to be simulated.
         failed = SimpleNamespace(success=False, status=4, message="numerical difficulties")
         monkeypatch.setattr("cvxcla.first.linprog", lambda **_kwargs: failed)
         with pytest.raises(NumericalError, match="numerical difficulties"):
@@ -236,6 +237,7 @@ class TestNumerical:
 
     def test_projection_stall_within_round_off_is_accepted(self, monkeypatch):
         """Iterations that stall short of the target but within sqrt(eps) return the clip."""
+        # Patched: whether real iterations stall at round-off hinges on the platform's BLAS.
         monkeypatch.setattr(projection, "_PROJECTION_TOL", -1.0)  # never converge early
         lower, upper = np.zeros(3), np.ones(3)
         c, d = np.ones((1, 3)), np.ones(1)

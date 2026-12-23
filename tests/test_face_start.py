@@ -69,6 +69,8 @@ PROBLEMS = [pytest.param(_near_duplicates(seed), id=f"near-duplicates-{seed}") f
 @pytest.mark.parametrize("problem", PROBLEMS)
 def test_the_face_start_is_exact_on_its_bounds(problem: dict[str, Any]) -> None:
     """The start comes from the face minimiser, and its blocked weights equal their bounds."""
+    # Patched: the final frontier does not say which route its start took, and without the spy
+    # the test would pass on a problem that never reaches the face minimiser.
     used = []
     original = _InternalCLA._face_minimiser
 

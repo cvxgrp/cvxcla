@@ -36,6 +36,9 @@ def _problem(seed: int, n: int = 30) -> dict:
     }
 
 
+# The tests below patch ``_LeveragedCLA`` on purpose. The priority reorders zero-length steps
+# only, so it never shows in a public result: the lifted problem has to be captured to see it,
+# and switched off to check that the frontier does not depend on it.
 def _lifted(monkeypatch: pytest.MonkeyPatch, **kwargs) -> cla_module._LeveragedCLA:
     """Trace ``CLA(**kwargs)`` and return the lifted problem it built."""
     built: list[cla_module._LeveragedCLA] = []

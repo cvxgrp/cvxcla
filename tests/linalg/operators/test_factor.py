@@ -38,6 +38,7 @@ def test_factor_operator_inverts_inner_once(monkeypatch: pytest.MonkeyPatch) -> 
     op = FactorOperator(d, u, delta)
     dense = np.diag(d) + u @ delta @ u.T
 
+    # Patched: factorising Delta once instead of per solve changes the cost, not the result.
     calls = 0
     real_solve = np.linalg.solve
 
