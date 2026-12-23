@@ -96,9 +96,12 @@ reason = "Flat behaviour-oriented tests; private kernels (_kkt, _events, _projec
 # Recovered from the make layer that rhiza v1.4.0 retired. Until v1.3.3 these
 # lived in the root Makefile and .rhiza/.env, which the v1.4.2 sync deletes.
 # They are NOT rhiza-task's defaults, so without this table the migration
-# would have silently weakened four gates. Defaults below are as resolved by
-# rhiza-task@0.3.1, the version .github/workflows/rhiza_ci.yml pins for every
-# gate step (a repo-level RHIZA_TASK governs local `make` only).
+# would have silently weakened four gates. "CLI default" below means the default
+# of the pinned rhiza-task. The template sets that pin in two places, the
+# Makefile (local `make`) and the reusable workflow that
+# .github/workflows/rhiza_ci.yml calls (CI), so no version is repeated here. A
+# setting this table leaves out can be checked with
+# `uvx <RHIZA_TASK from the Makefile> print <setting>`.
 
 # was: COVERAGE_FAIL_UNDER ?= 100 (root Makefile) | CLI default: 90
 # Missing => the coverage gate drops to 90% with nothing in the diff saying
@@ -137,7 +140,7 @@ ci_os_matrix = ["ubuntu-latest", "macos-latest", "windows-latest"]
 # once rhiza-task pins pip-licenses or reads classifiers again.
 license_ignore_packages = ["scipy"]
 
-# Deliberately NOT set -- each was checked against rhiza-task@0.3.1 and needs
+# Deliberately NOT set -- each was checked against the CLI defaults and needs
 # no entry. Listed so the next person does not re-add them:
 #   source_folder          .rhiza/.env said "src"; that is already the default.
 #   mkdocs_extra_packages  the Makefile said --with 'mkdocstrings[python]',
@@ -148,8 +151,10 @@ license_ignore_packages = ["scipy"]
 #   pytest_rhiza           v1.3.3 had no RHIZA_CHECKS_VERSION pin and ran the
 #                          in-tree .rhiza/tests/ instead, so the CLI default
 #                          is an upgrade decision, not a preserved value.
+#   python_version         read from .python-version, which outranks an entry here.
+#   layers                 detected from the manifest (pyproject.toml => python).
 #   license_fail_on, uv_sync_args, tests_folder, zensical_version,
-#   book_output, layers, python_version  all matched the CLI default exactly.
+#   book_output            the CLI default is the value wanted here.
 
 [tool.deptry.per_rule_ignores]
 DEP002 = ["kaleido"]
