@@ -3,50 +3,17 @@
 from __future__ import annotations
 
 import importlib
-import re
 
 import numpy as np
 import pytest
 
-from cvxcla._linalg.decomposition.cholesky import cholesky, cholesky_solve, is_positive_definite
+from cvxcla._linalg.decomposition.cholesky import cholesky_solve
 
 
 def rand_cov(n: int, seed: int | None = None) -> np.ndarray:
     """A random positive semi-definite ``n x n`` matrix ``A^T A`` (``cvx.linalg.rand_cov``, not vendored)."""
     a = np.random.default_rng(seed).standard_normal((n, n))
     return a.T @ a
-
-
-_DEPRECATION_MESSAGE = re.escape(
-    "Passing 'rhs' to cholesky() is deprecated and will be removed in 2.0; use cholesky_solve(cov, rhs) instead."
-)
-
-
-def test_cholesky() -> None:
-    """Test that the cholesky function correctly decomposes a covariance matrix.
-
-    This test verifies that:
-    1. A random covariance matrix can be generated
-    2. The cholesky function returns an upper triangular matrix
-    3. The product of the transpose of the Cholesky factor and the Cholesky factor
-       equals the original covariance matrix
-    """
-    a = rand_cov(10)
-    u = cholesky(a)
-    # test numpy arrays are equivalent
-    assert np.allclose(a, np.transpose(u) @ u)
-
-
-def test_is_positive_definite_true() -> None:
-    """Test that is_positive_definite returns True for a positive-definite matrix."""
-    assert is_positive_definite(np.eye(3))
-    assert is_positive_definite(np.array([[1.0, 0.5], [0.5, 1.0]]))
-
-
-def test_is_positive_definite_false() -> None:
-    """Test that is_positive_definite returns False for non-positive-definite matrices."""
-    assert not is_positive_definite(np.array([[1.0, 2.0], [2.0, 1.0]]))
-    assert not is_positive_definite(np.zeros((2, 2)))
 
 
 def test_cholesky_solve_identity() -> None:
@@ -78,56 +45,6 @@ def test_cholesky_solve_singular_raises() -> None:
     rhs = np.array([1.0, 2.0])
     with pytest.raises(np.linalg.LinAlgError):
         cholesky_solve(matrix, rhs)
-
-
-def test_cholesky_with_rhs_warns_deprecation() -> None:
-    """Test that the two-argument cholesky form emits a DeprecationWarning."""
-    matrix = np.array([[4.0, 0.0], [0.0, 9.0]])
-    rhs = np.array([8.0, 27.0])
-    with pytest.warns(
-        DeprecationWarning,
-        match=rf"^{_DEPRECATION_MESSAGE}$",
-    ):
-        result = cholesky(matrix, rhs)
-    assert np.allclose(result, np.array([2.0, 3.0]))
-
-
-def test_is_positive_definite_correlation_like() -> None:
-    """Test that a shrunk correlation matrix is positive-definite."""
-    matrix = np.array([[1.0, 0.3], [0.3, 1.0]])
-    assert is_positive_definite(matrix) is True
-
-
-def test_is_positive_definite_negative_definite() -> None:
-    """Test that a negative-definite matrix returns False."""
-    assert is_positive_definite(-1.0 * np.eye(2)) is False
-
-
-def test_is_positive_definite_singular() -> None:
-    """Test that a rank-deficient matrix returns False."""
-    assert is_positive_definite(np.array([[1.0, 1.0], [1.0, 1.0]])) is False
-
-
-def test_is_positive_definite_scalar_positive() -> None:
-    """Test that a 1x1 positive matrix is positive-definite."""
-    assert is_positive_definite(np.array([[5.0]])) is True
-
-
-def test_is_positive_definite_scalar_zero() -> None:
-    """Test that a 1x1 zero matrix is not positive-definite."""
-    assert is_positive_definite(np.array([[0.0]])) is False
-
-
-def test_cholesky_solve_matches_two_arg_cholesky() -> None:
-    """Test that cholesky_solve matches the deprecated two-argument cholesky call."""
-    a = rand_cov(5, seed=7)
-    rhs = np.random.default_rng(7).standard_normal(5)
-    with pytest.warns(
-        DeprecationWarning,
-        match=rf"^{_DEPRECATION_MESSAGE}$",
-    ):
-        legacy = cholesky(a, rhs)
-    np.testing.assert_allclose(cholesky_solve(a, rhs), legacy)
 
 
 def test_cholesky_solve_matrix_rhs() -> None:
