@@ -17,6 +17,7 @@ from numpy.typing import NDArray
 
 from ._kkt import bound_masks
 from ._lp import linprog
+from .errors import OptimalityError
 from .operators import QuadraticForm
 from .types import TurningPoint
 
@@ -526,6 +527,32 @@ def check_optimal(cla: SolvedProblem) -> KKTResiduals:
         The residuals of the midpoints and of the maximum-return vertex.
     """
     return _residuals(cla, None, ACTIVE_TOL, _MIDPOINT, _ABOVE_ENDS)
+
+
+def require_optimal(cla: SolvedProblem) -> None:
+    """Refuse a frontier that is not optimal (see :func:`check_optimal`).
+
+    Round-off can lead the walk off its path without any per-step check noticing: the
+    turning points stay feasible, but the segments between them are not optimal. The
+    KKT conditions at the midpoint of every segment catch that, at about a third of the
+    cost of :func:`certify`.
+
+    Args:
+        cla: A solved problem.
+
+    Raises:
+        OptimalityError: If a residual exceeds :data:`OPTIMALITY_THRESHOLD`.
+    """
+    residuals = check_optimal(cla)
+    if not residuals.holds(OPTIMALITY_THRESHOLD):
+        msg = (
+            f"The traced frontier is not optimal: its largest KKT residual is {residuals.worst:.2g} "
+            f"(primal {residuals.primal:.2g}, stationarity {residuals.stationarity:.2g}, dual "
+            f"{residuals.dual:.2g}). Round-off led the trace off its path, which happens on a "
+            "near-singular covariance or near-duplicate assets; a small ridge on the covariance "
+            "or a tiny perturbation of the returns usually helps."
+        )
+        raise OptimalityError(msg)
 
 
 def _residuals(

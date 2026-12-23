@@ -9,7 +9,7 @@ candidate back onto the feasible region ``{w : lower <= w <= upper, C w = d}``.
 
 They are a strict no-op for the well-posed, already-feasible turning points that
 are the common case, so they never perturb the exact frontier. ``CLA._emit``
-calls :func:`project_feasible` at every turning point.
+calls :func:`project_turning_point` at every turning point.
 """
 
 from __future__ import annotations
@@ -228,3 +228,86 @@ def project_alternating(
 def _box_violation(weights: NDArray[np.float64], lower: NDArray[np.float64], upper: NDArray[np.float64]) -> float:
     """Return how far ``weights`` lie outside ``[lower, upper]`` (``0`` inside the box)."""
     return float(np.max(np.maximum(np.maximum(lower - weights, weights - upper), 0.0), initial=0.0))
+
+
+def snap_to_bounds(
+    weights: NDArray[np.float64],
+    free: NDArray[np.bool_],
+    lower: NDArray[np.float64],
+    upper: NDArray[np.float64],
+    rows: NDArray[np.float64],
+    rhs: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Put the blocked weights exactly on their bounds and restore ``rows @ w = rhs`` on the free ones.
+
+    A turning point solved from a segment has its blocked weights set from the bounds; the end
+    of the face trace carries that trace's round-off instead, and a blocked weight can sit a
+    few ``1e-8`` off its bound. That is far inside the trace's tolerance but outside the
+    certificate's, which then reads the asset as free and the start as not optimal. Each
+    blocked weight goes to its nearer bound, and the smallest change to the free weights
+    (the minimum-norm solution) puts the rows back on their right-hand side.
+
+    Args:
+        weights: The point to clean.
+        free: The assets strictly inside their box; the others are blocked.
+        lower: Per-asset lower bounds.
+        upper: Per-asset upper bounds.
+        rows: The equality rows and the active inequality rows.
+        rhs: Their right-hand side.
+
+    Returns:
+        The cleaned point; ``weights`` itself is left unchanged.
+    """
+    at_lower = ~free & (np.abs(weights - lower) <= np.abs(upper - weights))
+    snapped = np.where(free, weights, np.where(at_lower, lower, upper))
+    if free.any():
+        correction = np.linalg.lstsq(rows[:, free], rhs - rows @ snapped, rcond=None)[0]
+        snapped[free] += correction
+    return snapped
+
+
+def project_turning_point(
+    weights: NDArray[np.float64],
+    free: NDArray[np.bool_],
+    lower: NDArray[np.float64],
+    upper: NDArray[np.float64],
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    g: NDArray[np.float64],
+    h: NDArray[np.float64],
+    active_ineq: NDArray[np.bool_],
+    rows: NDArray[np.float64],
+    tol: float,
+) -> NDArray[np.float64]:
+    """Project a candidate turning point, keeping its held weights on their bounds.
+
+    The projection is a Euclidean one: it spreads a residual over every weight off its cap,
+    so it lifts held weights a hair off their bounds. Where it acts, the rows are first
+    restored on the free weights alone (see :func:`snap_to_bounds`). A blocked weight off
+    its bound by more than the tolerance is not held (the next segment frees it), so it is
+    corrected as free.
+
+    Args:
+        weights: The candidate weight vector.
+        free: Its free assets.
+        lower: Per-asset lower bounds.
+        upper: Per-asset upper bounds.
+        a: Equality-constraint matrix.
+        b: Equality-constraint right-hand side.
+        g: Inequality matrix.
+        h: Inequality right-hand side.
+        active_ineq: Mask of the active inequality rows.
+        rows: ``a`` stacked on the active rows of ``g``.
+        tol: How far a blocked weight may lie off its bound and still be held.
+
+    Returns:
+        A feasible weight vector; ``weights`` itself if it is feasible already.
+    """
+    projected = project_feasible(weights, lower, upper, a, b, g, h, active_ineq)
+    # project_feasible returns a feasible point itself, unchanged.
+    if projected is weights or np.array_equal(projected, weights):
+        return projected
+    gap = np.minimum(np.abs(weights - lower), np.abs(upper - weights))
+    held = ~free & (gap <= tol)  # pragma: no mutate
+    snapped = snap_to_bounds(weights, ~held, lower, upper, rows, np.concatenate([b, h[active_ineq]]))
+    return project_feasible(snapped, lower, upper, a, b, g, h, active_ineq)

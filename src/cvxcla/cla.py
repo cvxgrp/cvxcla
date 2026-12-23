@@ -18,19 +18,21 @@ from numpy.typing import NDArray
 from ._builders import ProblemBuilder
 from ._checks import check_feasible, check_held_bounds, guard_degeneracy, well_conditioned
 from ._events import fire_overdue, mask_echo, roundoff_events_at_zero, segment_events
-from ._face import FaceShift, snap_to_bounds, tied_start
+from ._face import face_problem, face_vertex, tied_start
 from ._inputs import check_finite_inputs, check_options, check_shapes, independent_equalities, own_inputs
 from ._kkt import Segment, critical_segment, stacked_rows
 from ._labels import as_names
 from ._leverage import LeverageLift, SignedLift, mask_leg_events, tighten_at_minimum_gross
-from ._optimality import OPTIMALITY_THRESHOLD, check_optimal
-from ._projection import project_feasible
-from ._units import MeanShift, gamma_noise, mean_shift, problem_scales, restore_mean_units
-from .errors import OptimalityError
-from .first import classify_vertex, first_turning_point, reject_degenerate_vertex, vertex_partition
+from ._optimality import require_optimal
+from ._projection import project_turning_point
+from ._units import MeanShift, gamma_noise, mean_shift, problem_scales, restore_mean_units, shifted_mean
+from .first import classify_vertex, first_turning_point
 from .operators import DenseCovariance, QuadraticForm
 from .pathtracer import ROUNDOFF_FLOOR, InequalityConstrained, tie_window, trace
 from .types import Frontier, TurningPoint
+
+_Array = NDArray[np.float64]
+_Constraints = tuple[_Array, _Array, _Array, _Array, _Array, _Array]
 
 
 @dataclass(frozen=True)
@@ -161,6 +163,11 @@ class CLA(InequalityConstrained):
             return self.covariance
         return DenseCovariance(self.covariance)
 
+    @cached_property
+    def _constraints(self) -> _Constraints:
+        """The feasible set as ``(l, u, A, b, G, h)``, in the order the helper modules take it."""
+        return self.lower_bounds, self.upper_bounds, self.a, self.b, self.g_matrix, self.h_vector
+
     @property
     def dimension(self) -> int:
         """Number of assets ``n`` (the problem dimension for the path tracer)."""
@@ -189,11 +196,7 @@ class CLA(InequalityConstrained):
         ``segment``, ``event_matrix``, ``step``, ``finish``) it calls.
 
         The reduced KKT system at each turning point is solved by block
-        elimination: a single multi-RHS solve against the free covariance block
-        (via the covariance backend), covering the constraint columns and the
-        alpha and beta systems together so ``Sigma_FF`` is factorised once, then a
-        small Schur-complement solve ``A_F @ Sigma_FF^{-1} @ A_F.T`` over the
-        equality (and active inequality) rows. The covariance only enters through
+        elimination (see :mod:`cvxcla._kkt`). The covariance only enters through
         the ``QuadraticForm`` interface, so structured backends (e.g.
         ``FactorCovariance``) never materialise an n x n matrix.
 
@@ -232,31 +235,12 @@ class CLA(InequalityConstrained):
             trace(self)
         else:
             self._trace_leveraged(self.leverage)
-        self._restore_mean_units()
+        self.turning_points[:] = restore_mean_units(self.turning_points, self._mean_shift)
         self._check_optimal()
 
     def _check_optimal(self) -> None:
-        """Refuse a frontier that is not optimal (see :func:`cvxcla.certificate.check_optimal`).
-
-        Round-off can lead the walk off its path without any per-step check noticing: the
-        turning points stay feasible, but the segments between them are not optimal. The
-        KKT conditions at the midpoint of every segment catch that, at about a third of the
-        cost of :func:`cvxcla.certificate.certify`.
-
-        Raises:
-            OptimalityError: If a residual exceeds
-                :data:`cvxcla.certificate.OPTIMALITY_THRESHOLD`.
-        """
-        residuals = check_optimal(self)
-        if not residuals.holds(OPTIMALITY_THRESHOLD):
-            msg = (
-                f"The traced frontier is not optimal: its largest KKT residual is {residuals.worst:.2g} "
-                f"(primal {residuals.primal:.2g}, stationarity {residuals.stationarity:.2g}, dual "
-                f"{residuals.dual:.2g}). Round-off led the trace off its path, which happens on a "
-                "near-singular covariance or near-duplicate assets; a small ridge on the covariance "
-                "or a tiny perturbation of the returns usually helps."
-            )
-            raise OptimalityError(msg)
+        """Refuse a frontier that is not optimal (see :func:`cvxcla._optimality.require_optimal`)."""
+        require_optimal(self)
 
     @cached_property
     def _mean_shift(self) -> MeanShift:
@@ -265,18 +249,8 @@ class CLA(InequalityConstrained):
 
     @cached_property
     def _traced_mean(self) -> NDArray[np.float64]:
-        """The returns the trace runs on: ``(mean - c) / d`` (see :attr:`_mean_shift`)."""
-        c, d, _ = self._mean_shift
-        if c == 0.0 and d == 1.0:
-            return self.mean
-        return (self.mean - c) / d
-
-    def _restore_mean_units(self) -> None:
-        """Map the turning points back to ``mean`` (see :func:`cvxcla._units.restore_mean_units`)."""
-        c, d, _ = self._mean_shift
-        if c == 0.0 and d == 1.0:
-            return
-        self.turning_points[:] = restore_mean_units(self.turning_points, self._mean_shift)
+        """The returns the trace runs on (see :func:`cvxcla._units.shifted_mean`)."""
+        return shifted_mean(self.mean, self._mean_shift)
 
     def _trace_leveraged(self, leverage: float) -> None:
         """Trace the frontier under ``||w||_1 <= leverage`` via the signed lift.
@@ -295,9 +269,7 @@ class CLA(InequalityConstrained):
         Args:
             leverage: The gross-exposure cap ``c``.
         """
-        lower, upper, keep_cap = tighten_at_minimum_gross(
-            self.lower_bounds, self.upper_bounds, self.a, self.b, self.g_matrix, self.h_vector, leverage, self.tol
-        )
+        lower, upper, keep_cap = tighten_at_minimum_gross(*self._constraints, leverage, self.tol)
         lift = LeverageLift.from_bounds(lower, upper)
         g, h = lift.with_cap(self.g_matrix, self.h_vector, leverage if keep_cap else None)
         lifted = _LeveragedCLA(
@@ -327,66 +299,28 @@ class CLA(InequalityConstrained):
             initial state for the path tracer.
         """
         first = self._first_turning_point()
-        if self._tied_start(first):
+        if tied_start(self._critical_segment(first), *self._scales):
             first = self._face_minimiser(first)
         self._append(first)
         return np.inf, first
 
-    def _tied_start(self, first: TurningPoint) -> bool:
-        """Whether ``first`` holds a tied asset on a bound it should leave at ``lambda = inf``.
-
-        An asset whose multiplier has no slope in ``lambda`` (``delta = 0``: its return ties
-        with the free assets') and the wrong sign in its intercept ``gamma`` should have left
-        its bound before the trace starts. The maximum-return vertex is then not the limit of
-        the path at ``lambda = inf``: returns tie on a whole face of the linear program, and
-        the limit is the point of that face the quadratic term picks (see
-        :meth:`_face_minimiser`).
-        """
-        segment = critical_segment(
-            self.covariance_operator,
-            self._traced_mean,
-            self.a,
-            self.b,
-            self.g_matrix,
-            self.h_vector,
-            self.lower_bounds,
-            self.upper_bounds,
-            self.tol,
-            first,
-            self.q_vector,
-            self._free_blocks_well_conditioned,
-        )
-        return tied_start(segment, *self._scales)
-
     def _face_minimiser(self, first: TurningPoint) -> TurningPoint:
         """The limit of the path at ``lambda = inf`` when the maximum return is attained on a face.
 
-        For large ``lambda`` the program ``min w^T Sigma w / 2 - (q + lambda mean)^T w`` is
-        solved, to leading order, by any maximum-return point, and to the next order by the one
-        that minimises ``w^T Sigma w / 2 - q^T w`` over the face ``mean^T w = mean^T first``. That
-        point is the ``lambda = 0`` end of a CLA on the face, traced under a generic tilt so its
-        own start is a unique vertex. On the face ``mean^T w`` is constant, so a covariance
-        that is singular there is first shifted by ``c mean mean^T`` (see :class:`cvxcla._face.FaceShift`),
-        which changes the face's objective by a constant only. The free set here is the assets strictly inside their
-        box at that point, not the face trace's own free set: there the row ``mean^T w`` can
-        pin an asset that sits on a bound, which nothing pins here. On the interior assets the
-        returns are a combination of the active rows (moving them along the face keeps the
-        maximum), so the first segment holds the point still until an asset with a nonzero
-        slope leaves its bound. The active rows are the face trace's.
+        It is the ``lambda = 0`` end of a CLA on that face (see :func:`cvxcla._face.face_problem`),
+        turned into a starting vertex by :func:`cvxcla._face.face_vertex`.
         """
         mean = self._traced_mean
-        tilt = np.random.default_rng(0).standard_normal(self.dimension) * self._scales[1]
-        covariance = self.covariance_operator
-        if not self._free_blocks_well_conditioned:
-            lam_scale, mu_scale = self._scales
-            covariance = FaceShift(covariance, mean, lam_scale / mu_scale)
+        tilt, covariance, a, b = face_problem(
+            mean, self.covariance_operator, self.a, self.b, first, self._scales, self._free_blocks_well_conditioned
+        )
         face = _InternalCLA(
             mean=tilt,
             covariance=covariance,
             lower_bounds=self.lower_bounds,
             upper_bounds=self.upper_bounds,
-            a=np.vstack([self.a, mean]),
-            b=np.append(self.b, float(mean @ first.weights)),
+            a=a,
+            b=b,
             g=self.g,
             h=self.h,
             q=self.q_vector,
@@ -395,22 +329,7 @@ class CLA(InequalityConstrained):
         )
         end = face.turning_points[-1]
         weights, active_ineq = self._settle_face_end(end.weights, end.active_ineq)
-        # A row the maximum-return vertex binds stays active where it is still tight: the
-        # face trace's own row mean^T w = const can make it redundant there, so that trace
-        # may release it, but without it the returns of the free assets need not lie in the
-        # span of the active rows, and the first segment would not hold the point still.
-        tight = np.abs(self.g_matrix @ weights - self.h_vector) <= self.tol  # pragma: no mutate
-        active_ineq = active_ineq | (first.active_ineq & tight)
-        free = (weights > self.lower_bounds + self.tol) & (weights < self.upper_bounds - self.tol)
-        # Where the point sits on a vertex, complete the basis from the face trace's free set.
-        rows = np.vstack([self.a, self.g_matrix[active_ineq]])
-        freed, _ = vertex_partition(rows, free, end.free & ~free, np.zeros(rows.shape[0], dtype=bool), -mean)
-        free = free | freed
-        reject_degenerate_vertex(self.a, self.g_matrix, free, active_ineq)
-        # The face trace's round-off can leave a blocked weight a hair off its bound.
-        rhs = np.concatenate([self.b, self.h_vector[active_ineq]])
-        weights = snap_to_bounds(weights, free, self.lower_bounds, self.upper_bounds, rows, rhs)
-        return TurningPoint(free=free, weights=weights, active_ineq=active_ineq)
+        return face_vertex(weights, active_ineq, end.free, first, mean, *self._constraints, self.tol)
 
     def _settle_face_end(
         self, weights: NDArray[np.float64], active_ineq: NDArray[np.bool_]
@@ -429,7 +348,14 @@ class CLA(InequalityConstrained):
         any solve: at ``lambda = inf`` it gets the multiplier slopes ``nu_beta`` and
         ``eta_beta`` (see :class:`cvxcla.types.TurningPoint`).
         """
-        segment = critical_segment(
+        segment = self._critical_segment(state)
+        if state.lamb == np.inf:
+            self.turning_points[0] = replace(state, nu=segment.nu_beta, eta=segment.eta_beta)
+        return segment
+
+    def _critical_segment(self, state: TurningPoint) -> Segment:
+        """Solve the reduced KKT system at ``state`` (see :func:`cvxcla._kkt.critical_segment`)."""
+        return critical_segment(
             self.covariance_operator,
             self._traced_mean,
             self.a,
@@ -443,9 +369,6 @@ class CLA(InequalityConstrained):
             self.q_vector,
             self._free_blocks_well_conditioned,
         )
-        if state.lamb == np.inf:
-            self.turning_points[0] = replace(state, nu=segment.nu_beta, eta=segment.eta_beta)
-        return segment
 
     @cached_property
     def q_vector(self) -> NDArray[np.float64]:
@@ -491,7 +414,7 @@ class CLA(InequalityConstrained):
             segment, self.lower_bounds, self.upper_bounds, self.g_matrix, self.h_vector, lam_scale, mu_scale
         )
         # segment_events returns a fresh matrix, so the passes below work on it in place.
-        events = roundoff_events_at_zero(events, segment.gamma, self._gamma_noise(segment), copy=False)
+        events = roundoff_events_at_zero(events, segment.gamma, gamma_noise(segment, self.q_vector), copy=False)
         if len(self.turning_points) >= 2:  # after the first vertex a step has been taken
             before = self.turning_points[-2]
             events = mask_echo(
@@ -515,10 +438,6 @@ class CLA(InequalityConstrained):
         """
         finite = [tp.lamb for tp in self.turning_points[1:2] if np.isfinite(tp.lamb)]
         return ROUNDOFF_FLOOR * finite[0] if finite else 0.0
-
-    def _gamma_noise(self, segment: Segment) -> NDArray[np.float64]:
-        """The round-off level of each multiplier intercept (see :func:`cvxcla._units.gamma_noise`)."""
-        return gamma_noise(segment, self.q_vector)
 
     def state_key(self, state: TurningPoint) -> bytes:
         """The walk's state at ``state``: its free assets and its active rows.
@@ -617,16 +536,7 @@ class CLA(InequalityConstrained):
 
     def _first_turning_point(self) -> TurningPoint:
         """Return the maximum-return vertex (see :func:`cvxcla.first.first_turning_point`)."""
-        return first_turning_point(
-            self._traced_mean,
-            self.lower_bounds,
-            self.upper_bounds,
-            self.a,
-            self.b,
-            self.g_matrix,
-            self.h_vector,
-            self.tol,
-        )
+        return first_turning_point(self._traced_mean, *self._constraints, self.tol)
 
     def _append(self, tp: TurningPoint, tol: float | None = None) -> None:
         """Append a turning point to the list of turning points.
@@ -644,17 +554,7 @@ class CLA(InequalityConstrained):
 
         """
         tol = self.tol if tol is None else tol
-        check_feasible(
-            tp.weights,
-            self.lower_bounds,
-            self.upper_bounds,
-            self.a,
-            self.b,
-            self.g_matrix,
-            self.h_vector,
-            self.leverage,
-            tol,
-        )
+        check_feasible(tp.weights, *self._constraints, self.leverage, tol)
         self.turning_points.append(tp)
 
     def _emit(
@@ -673,49 +573,14 @@ class CLA(InequalityConstrained):
         if the free-asset block is numerically singular (see
         :func:`cvxcla._checks.guard_degeneracy`); project the candidate back onto the feasible
         set to clear sub-tolerance round-off (see
-        :func:`cvxcla._projection.project_feasible`); then validate and store it
-        (see :meth:`_append`).
-
-        On tie-heavy or near-degenerate problems (a short, near-rank-deficient
-        sample covariance, duplicated assets, or many coincident events) accumulated
-        floating-point round-off over the many turning points of a large trace can
-        place a free weight a hair outside its box. The covariance there has
-        near-flat directions (its small eigenvalues) and the round-off lies in
-        exactly those directions, so the candidate is optimal to solver precision
-        but not exactly feasible; the projection clears it and is a strict no-op for
-        the well-posed turning points that are already feasible.
+        :func:`cvxcla._projection.project_turning_point`, a no-op for a point that is
+        already feasible); then validate and store it (see :meth:`_append`).
         """
         rows = stacked_rows(self.a, self.g_matrix, active_ineq)
         if guard and not self._free_blocks_well_conditioned:
             guard_degeneracy(self.covariance_operator, lamb, free, rows)
-        projected = self._project(weights, active_ineq)
-        # project_feasible returns a feasible point itself, unchanged.
-        if projected is not weights and not np.array_equal(projected, weights):
-            # The projection is a Euclidean one: it spreads a residual over every weight off
-            # its cap, so it lifts held weights a hair off their bounds. Where it acts, the
-            # rows are first restored on the free weights alone. A blocked weight off its
-            # bound by more than the tolerance is not held (the next segment frees it), so it
-            # is corrected as free.
-            gap = np.minimum(np.abs(weights - self.lower_bounds), np.abs(self.upper_bounds - weights))
-            held = ~free & (gap <= self.tol)  # pragma: no mutate
-            rhs = np.concatenate([self.b, self.h_vector[active_ineq]])
-            snapped = snap_to_bounds(weights, ~held, self.lower_bounds, self.upper_bounds, rows, rhs)
-            projected = self._project(snapped, active_ineq)
-        weights = projected
+        weights = project_turning_point(weights, free, *self._constraints, active_ineq, rows, self.tol)
         self._append(TurningPoint(lamb=lamb, weights=weights, free=free, active_ineq=active_ineq, nu=nu, eta=eta))
-
-    def _project(self, weights: NDArray[np.float64], active_ineq: NDArray[np.bool_]) -> NDArray[np.float64]:
-        """Project ``weights`` onto the feasible set (see :func:`cvxcla._projection.project_feasible`)."""
-        return project_feasible(
-            weights,
-            self.lower_bounds,
-            self.upper_bounds,
-            self.a,
-            self.b,
-            self.g_matrix,
-            self.h_vector,
-            active_ineq,
-        )
 
     @property
     def frontier(self) -> Frontier:
@@ -814,19 +679,8 @@ class _LeveragedCLA(_InternalCLA):
     def _settle_face_end(
         self, weights: NDArray[np.float64], active_ineq: NDArray[np.bool_]
     ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
-        """Net overlapping legs out of the face trace's end, and drop the rows that release.
-
-        The face trace is a plain CLA on the lifted covariance, which is flat along
-        "raise both legs of one asset": its end can hold both legs of an asset above zero,
-        and both would then be free, which makes the lifted free block singular. Netting
-        keeps the asset weights, so the variance and the return (the face) are unchanged,
-        and only lowers the gross exposure: it is the same face minimiser without the
-        overlap. A row it moves off its bound, the gross cap in particular, is no longer
-        active.
-        """
-        netted = self._legs.net(weights)  # unchanged when no legs overlap
-        slack = np.abs(self.g_matrix @ netted - self.h_vector)
-        return netted, active_ineq & (slack <= self.tol)
+        """Net overlapping legs out of the face trace's end (see :meth:`LeverageLift.settle`)."""
+        return self._legs.settle(weights, active_ineq, self.g_matrix, self.h_vector, self.tol)
 
     def _first_turning_point(self) -> TurningPoint:
         """Return the maximum-return vertex with overlapping legs netted out."""
