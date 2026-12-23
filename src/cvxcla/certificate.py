@@ -19,10 +19,13 @@ long/short problem, built here independently of the CLA's own lift: every asset 
 box straddles zero is split into legs ``x+ = max(w, 0)`` and ``x- = max(-w, 0)``, and
 ``||w||_1 <= c`` becomes the row ``1' x <= c``.
 
-At run time the CLA checks each turning point for feasibility only; this certificate
-is the stronger, and slower, test of optimality. Its cost is a small least-squares
-solve per point, and a linear program at points whose free coordinates leave the
-multipliers undetermined.
+At run time the CLA checks each turning point for feasibility, and ends every trace with
+:func:`check_optimal`: the same KKT conditions at the midpoint of each segment and at the
+maximum-return vertex, raising :class:`~cvxcla.OptimalityError` on a failure.
+:func:`certify` is the stronger, and slower, test: it checks three interior points per
+segment instead of one, takes a tolerance for the active set, and accepts an independent
+covariance. Its cost is a small least-squares solve per point, and a linear program at
+points whose free coordinates leave the multipliers undetermined.
 """
 
 from ._optimality import (
