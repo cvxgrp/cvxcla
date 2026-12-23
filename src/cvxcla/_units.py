@@ -55,13 +55,19 @@ def mean_shift(a: NDArray[np.float64], mean: NDArray[np.float64]) -> MeanShift:
     return (hi + lo) / 2, (hi - lo) / 2, r
 
 
+def shifted_mean(mean: NDArray[np.float64], shift: MeanShift) -> NDArray[np.float64]:
+    """Return the returns the trace runs on, ``(mean - c) / d``; ``mean`` itself for the identity shift."""
+    c, d, _ = shift
+    return mean if c == 0.0 and d == 1.0 else (mean - c) / d
+
+
 def restore_mean_units(turning_points: list[TurningPoint], shift: MeanShift) -> list[TurningPoint]:
     """Map turning points traced on ``(mean - c) / d`` back to ``mean``.
 
     With ``lambda' (mean - c) / d = lambda (mean - c 1)`` the original problem has
     ``lambda = lambda' / d``, ``eta = eta'`` and ``nu = nu' + lambda c r``; at
     ``lambda = inf`` the recorded slopes become ``d nu' + c r`` and ``d eta'``.
-    The weights are unchanged.
+    The weights are unchanged, and for the identity shift so is everything else.
 
     Args:
         turning_points: The traced turning points.
@@ -71,6 +77,8 @@ def restore_mean_units(turning_points: list[TurningPoint], shift: MeanShift) -> 
         The turning points in the units of ``mean``.
     """
     c, d, r = shift
+    if c == 0.0 and d == 1.0:
+        return turning_points
     restored = []
     for tp in turning_points:
         if tp.lamb == np.inf:

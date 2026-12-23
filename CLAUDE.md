@@ -56,15 +56,15 @@ despite living under `tests/`.
   private modules: `_kkt.py` (`active_set`/`solve_kkt`, composed with the
   `Segment` bundle by `critical_segment`), `_events.py`
   (`event_ratios`/`ineq_event_ratios`, stacked by `segment_events`),
-  `_projection.py` (`project_feasible` and its capped-simplex/alternating
-  workers), and `_checks.py` (the `well_conditioned`/`guard_degeneracy`
+  `_projection.py` (`project_turning_point` over `project_feasible` and its
+  capped-simplex/alternating workers), and `_checks.py` (the `well_conditioned`/`guard_degeneracy`
   conditioning tests and the `check_feasible` constraint validation); the
   first-vertex dispatch is `first.first_turning_point`. Around the trace, `_inputs.py`
   copies and validates the constructor's inputs and drops redundant equality rows
   (`own_inputs`, `check_shapes`, `independent_equalities`), `_units.py` puts the returns
   and covariance in the problem's own units and bounds the multipliers' round-off
   (`mean_shift`, `problem_scales`, `gamma_noise`), `_face.py` handles a start whose maximum
-  return is attained on a whole face (`tied_start`, `FaceShift`), and `_optimality.py` holds
+  return is attained on a whole face (`tied_start`, `face_problem`, `face_vertex`), and `_optimality.py` holds
   the KKT check that ends every trace (`check_optimal`) and backs `certify`; it never
   imports `cla.py`. `cla.py` is the orchestrator that
   wires them into the `ParametricProblem` hooks. Every linear program goes through

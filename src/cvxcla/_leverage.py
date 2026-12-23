@@ -249,6 +249,37 @@ class LeverageLift:
         overlap[paired] = np.minimum(x[paired], x[self.partner[paired]])
         return x - overlap
 
+    def settle(
+        self,
+        weights: NDArray[np.float64],
+        active_ineq: NDArray[np.bool_],
+        g: NDArray[np.float64],
+        h: NDArray[np.float64],
+        tol: float,
+    ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+        """Net overlapping legs out of the face trace's end, and drop the rows that release.
+
+        The face trace is a plain CLA on the lifted covariance, which is flat along
+        "raise both legs of one asset": its end can hold both legs of an asset above zero,
+        and both would then be free, which makes the lifted free block singular. Netting
+        keeps the asset weights, so the variance and the return (the face) are unchanged,
+        and only lowers the gross exposure: it is the same face minimiser without the
+        overlap. A row it moves off its bound, the gross cap in particular, is no longer
+        active.
+
+        Args:
+            weights: The leg weights at the end of the face trace.
+            active_ineq: Its active inequality rows.
+            g: The lifted inequality rows.
+            h: Their right-hand side.
+            tol: How far from ``h`` a row may lie and still be active.
+
+        Returns:
+            The netted leg weights and the rows still active there.
+        """
+        netted = self.net(weights)  # unchanged when no legs overlap
+        return netted, active_ineq & (np.abs(g @ netted - h) <= tol)
+
 
 def mask_leg_events(
     box: NDArray[np.float64], partner: NDArray[np.intp], at_lower: NDArray[np.bool_]
