@@ -7,7 +7,8 @@ Zenodo), keeping its layout so that the relative imports between them still hold
 operators ``base.py``, ``dense.py``, ``factor.py`` and ``gram.py``, and the KKT
 helpers ``bordered.py`` and ``projection.py``. The ``__init__`` files are new, and the
 docstring examples import from, and their tracebacks name, this package instead of
-``cvx.linalg``; the code is unchanged.
+``cvx.linalg``. Names that ``cvxcla`` does not use were removed; the code that remains
+is unchanged.
 
 ``cvxcla`` uses the operator protocol :class:`SymmetricOperator`, its four backends,
 the bordered KKT solve and the affine projection; nothing else of ``cvx-linalg`` is
