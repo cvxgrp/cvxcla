@@ -1,7 +1,7 @@
 """The certificate finds sign-feasible multipliers where the active rows are dependent (#1071).
 
 At a vertex whose tight rows are linear combinations of each other the multipliers are not
-unique, and :func:`cvxcla.certificate._vertex_multipliers` picks them with a small linear
+unique, and :func:`cvxcla._optimality._vertex_multipliers` picks them with a small linear
 program. At its tightest tolerance, 1e-10, HiGHS can fail that program: it calls it
 unbounded (it is not: its only cost is capped), or reports as optimal a point of size 1e11
 that violates its rows by 80. 3.1.2 then fell back to the minimum-norm multipliers, whose
@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cvxcla import CLA, certificate
+from cvxcla import CLA, _optimality
 from cvxcla.certificate import PASS_THRESHOLD, certify, check_optimal
 
 
@@ -75,12 +75,12 @@ def _margin(mult: np.ndarray, args: tuple[Any, ...]) -> float:
 def test_the_program_finds_sign_feasible_multipliers() -> None:
     """Without help from a failing solver, the program leaves every sign margin non-negative."""
     args = _vertex_program()
-    assert _margin(certificate._vertex_multipliers(*args), args) >= 0
+    assert _margin(_optimality._vertex_multipliers(*args), args) >= 0
 
 
 def test_a_tolerance_at_which_highs_fails_is_retried_looser(monkeypatch: pytest.MonkeyPatch) -> None:
     """A status other than optimal at 1e-10 is HiGHS's failure, not the program's: 1e-9 is tried."""
-    real = certificate.linprog
+    real = _optimality.linprog
     tried: list[float] = []
 
     def flaky(*args: Any, **kwargs: Any) -> Any:
@@ -88,15 +88,15 @@ def test_a_tolerance_at_which_highs_fails_is_retried_looser(monkeypatch: pytest.
         result = real(*args, **kwargs)
         return dataclasses.replace(result, status=3) if kwargs["feasibility_tolerance"] < 1e-9 else result
 
-    monkeypatch.setattr(certificate, "linprog", flaky)
+    monkeypatch.setattr(_optimality, "linprog", flaky)
     args = _vertex_program()
-    assert _margin(certificate._vertex_multipliers(*args), args) >= 0
+    assert _margin(_optimality._vertex_multipliers(*args), args) >= 0
     assert tried == [1e-10, 1e-9]
 
 
 def test_a_solution_that_misses_its_claimed_margin_is_not_taken(monkeypatch: pytest.MonkeyPatch) -> None:
     """An 'optimal' point far off its rows is measured, found short, and a looser tolerance tried."""
-    real = certificate.linprog
+    real = _optimality.linprog
     tried: list[float] = []
 
     def wrong(*args: Any, **kwargs: Any) -> Any:
@@ -108,20 +108,20 @@ def test_a_solution_that_misses_its_claimed_margin_is_not_taken(monkeypatch: pyt
             return dataclasses.replace(result, x=x)
         return result
 
-    monkeypatch.setattr(certificate, "linprog", wrong)
+    monkeypatch.setattr(_optimality, "linprog", wrong)
     args = _vertex_program()
-    assert _margin(certificate._vertex_multipliers(*args), args) >= 0
+    assert _margin(_optimality._vertex_multipliers(*args), args) >= 0
     assert tried == [1e-10, 1e-9, 1e-8]
 
 
 def test_when_every_tolerance_fails_the_minimum_norm_multipliers_stand(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no solution to take, the multipliers are the minimum-norm ones, and the failure shows."""
-    real = certificate.linprog
+    real = _optimality.linprog
     monkeypatch.setattr(
-        certificate, "linprog", lambda *args, **kwargs: dataclasses.replace(real(*args, **kwargs), status=4)
+        _optimality, "linprog", lambda *args, **kwargs: dataclasses.replace(real(*args, **kwargs), status=4)
     )
     args = _vertex_program()
     grad, rows, _, free, _, _, _ = args
     expected = np.linalg.lstsq(rows[:, free].T, -grad[free], rcond=None)[0]
-    np.testing.assert_allclose(certificate._vertex_multipliers(*args), expected, atol=1e-12)
+    np.testing.assert_allclose(_optimality._vertex_multipliers(*args), expected, atol=1e-12)
     assert _margin(expected, args) < 0

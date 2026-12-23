@@ -7,7 +7,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from cvxcla import CLA, FactorCovariance, KKTResiduals, certificate, certify
+from cvxcla import CLA, FactorCovariance, KKTResiduals, _optimality, certify
 from cvxcla.certificate import PointResiduals, trace_points
 
 N = 12
@@ -166,8 +166,8 @@ class TestBlocks:
         """Each point is tested on its own active set: blocks only share the arithmetic."""
         cla = CLA(**market | extra)
         whole = certify(cla)
-        monkeypatch.setattr(certificate, "_BLOCK_ENTRIES", 1)
-        assert certificate._width(N, 2) == 1
+        monkeypatch.setattr(_optimality, "_BLOCK_ENTRIES", 1)
+        assert _optimality._width(N, 2) == 1
         single = certify(cla)
         assert (single.points, single.vertices) == (whole.points, whole.vertices)
         for field in ("primal", "stationarity", "dual", "complementarity"):
@@ -196,7 +196,7 @@ class TestBlocks:
         """The check never holds more than a block of points: they are made as the blocks need them."""
         cla = CLA(**market)
         width = 3
-        monkeypatch.setattr(certificate, "_width", lambda n, rows: width)
+        monkeypatch.setattr(_optimality, "_width", lambda n, rows: width)
         made = 0
         held: list[int] = []
         done = 0
@@ -207,8 +207,8 @@ class TestBlocks:
                 made += 1
                 yield point
 
-        real_trace_points, real_block = certificate._trace_points, certificate._block
-        monkeypatch.setattr(certificate, "_trace_points", lambda c, *args: counted(real_trace_points(c, *args)))
+        real_trace_points, real_block = _optimality._trace_points, _optimality._block
+        monkeypatch.setattr(_optimality, "_trace_points", lambda c, *args: counted(real_trace_points(c, *args)))
 
         def block(weights, lams, *args):
             nonlocal done
@@ -216,7 +216,7 @@ class TestBlocks:
             done += lams.size
             return real_block(weights, lams, *args)
 
-        monkeypatch.setattr(certificate, "_block", block)
+        monkeypatch.setattr(_optimality, "_block", block)
         res = certify(cla)
         assert res.points == made > width
         assert max(held) <= width

@@ -23,6 +23,7 @@ from ._inputs import check_finite_inputs, check_options, check_shapes, independe
 from ._kkt import Segment, critical_segment, stacked_rows
 from ._labels import as_names
 from ._leverage import LeverageLift, SignedLift, mask_leg_events, tighten_at_minimum_gross
+from ._optimality import OPTIMALITY_THRESHOLD, check_optimal
 from ._projection import project_feasible
 from ._units import MeanShift, gamma_noise, mean_shift, problem_scales, restore_mean_units
 from .errors import OptimalityError
@@ -246,9 +247,6 @@ class CLA(InequalityConstrained):
             OptimalityError: If a residual exceeds
                 :data:`cvxcla.certificate.OPTIMALITY_THRESHOLD`.
         """
-        # Imported here: the certificate module imports this one.
-        from .certificate import OPTIMALITY_THRESHOLD, check_optimal
-
         residuals = check_optimal(self)
         if not residuals.holds(OPTIMALITY_THRESHOLD):
             msg = (
