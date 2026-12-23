@@ -13,6 +13,8 @@ These tests pin every half of that contract:
   function body (a deferred import is the failure mode that survives for years,
   because unlike a module-level cycle it does not crash on import);
 * the solvers must import ``_builders``, not the other way round;
+* ``cla`` and ``certificate`` do not import each other, directly or deferred: both take
+  the KKT check from ``_optimality``, which imports neither;
 * ``builder`` remains a pure re-export of the leaf module; and
 * the factories still build the right object at call time, so the injected
   ``solver`` really is the class it claims to be.
@@ -88,6 +90,19 @@ def test_builder_reexports_from_the_leaf_module() -> None:
     assert "._builders" in imports
     assert ".cla" not in imports
     assert ".lasso" not in imports
+
+
+@pytest.mark.parametrize(("module_name", "other"), [("cvxcla.cla", ".certificate"), ("cvxcla.certificate", ".cla")])
+def test_solver_and_certificate_do_not_import_each_other(module_name: str, other: str) -> None:
+    """Both take the KKT check from ``_optimality`` instead, at module level."""
+    assert other not in _all_imports(module_name)
+    assert "._optimality" in _module_level_imports(module_name)
+
+
+@pytest.mark.parametrize("module_name", [".cla", ".certificate"])
+def test_optimality_module_is_a_leaf(module_name: str) -> None:
+    """``_optimality`` imports neither the solver nor the public certificate module."""
+    assert module_name not in _all_imports("cvxcla._optimality")
 
 
 def test_cla_problem_returns_builder() -> None:

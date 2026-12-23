@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from scipy.linalg import null_space
 
-from cvxcla.certificate import _null_space
+from cvxcla._optimality import _null_space
 
 _SCRIPT = textwrap.dedent(
     """
