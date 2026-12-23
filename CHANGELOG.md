@@ -5,6 +5,37 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and entries are generated from [Conventional Commits](https://www.conventionalcommits.org).
 
+## [4.0.1] - 2026-12-23
+
+### Bug Fixes
+- Explain and suppress the semgrep finding on the maintained inverse (#1103) (#1107)
+- Relax the kaleido pin in the plot extra and require plotly 6.1 (#1104) (#1110)
+
+### Documentation
+- Link the private vulnerability report form in SECURITY.md (#1083)
+- Drop the fuzzing claim from SECURITY.md (#1084)
+- Add a contact address to SECURITY.md (#1085)
+- Correct the run-time check, security tools and extras (#1095) (#1098)
+- Describe every module in CLAUDE.md (#1096) (#1100)
+- Stop naming a rhiza-task version in the pyproject.toml comments (#1106) (#1109)
+- Correct the README's limits on Lasso constraints (#1111) (#1113)
+
+### Maintenance
+- Compare cholesky_solve to cho_solve within rounding, not bit for bit (#1078)
+- Chore(deps)(deps): bump docutils from 0.23 to 0.23.1 (#1079)
+- Chore(deps-dev)(deps-dev): bump hypothesis (#1080)
+- Replace the Hypothesis property tests with a fixed parametrized grid (#1082)
+- Update rhiza to v1.15.4 (#1081)
+- Break the import cycle between cla and certificate (#1087) (#1089)
+- Move FrontierPoint and TurningPoint out of types.py (#1086) (#1090)
+- Replace patches of internals by tests through the public API (#1088) (#1091)
+- Remove unused vendored code from _linalg (#1092) (#1097)
+- Split test_cla.py by behaviour (#1094) (#1099)
+- Shrink cla.py below 700 lines (#1093) (#1101)
+- Drop the unused conda recipe workflow and scripts (#1102)
+- Split the KKT block check into smaller helpers (#1105) (#1108)
+- Export a frontier figure to PNG, and require plotly 6.1.1 (#1112) (#1114)
+
 ## [4.0.0] - 2026-12-18
 
 ### New Features
