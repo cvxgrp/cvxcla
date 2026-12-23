@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import warnings
 from collections.abc import Callable
 from typing import cast
 
@@ -23,47 +22,6 @@ try:  # SciPy's triangular solves keep a factored solve at O(n^2) per right-hand
     _HAVE_SCIPY = True
 except ImportError:  # pragma: no cover - depends on the environment; the fallback is tested by patching the flag
     _HAVE_SCIPY = False
-
-
-def cholesky(cov: Matrix, rhs: Vector | Matrix | None = None) -> Vector | Matrix:
-    """Compute the upper triangular Cholesky factor of a covariance matrix.
-
-    Returns the upper triangular factor R such that R.T @ R = cov.
-
-    Args:
-        cov: A positive definite covariance matrix of shape (n, n).
-        rhs: Deprecated. When provided the system ``cov @ x = rhs`` is solved
-            and *x* is returned; use :func:`cholesky_solve` instead. This
-            parameter will be removed in 2.0.
-
-    Returns:
-        The upper triangular Cholesky factor R when *rhs* is ``None``, or the
-        solution x to ``cov @ x = rhs`` otherwise (deprecated).
-
-    Raises:
-        np.linalg.LinAlgError: When *rhs* is ``None`` and *cov* is not
-            positive-definite, or when *rhs* is given and both Cholesky and
-            LU-based solves fail.
-
-    Warns:
-        DeprecationWarning: When *rhs* is given.
-
-    Example:
-        >>> import numpy as np
-        >>> from cvxcla._linalg.decomposition.cholesky import cholesky
-        >>> cov = np.array([[4.0, 2.0], [2.0, 5.0]])
-        >>> R = cholesky(cov)
-        >>> np.allclose(R.T @ R, cov)
-        True
-    """
-    if rhs is None:
-        return cast("Matrix", _cholesky(cov).transpose())
-    warnings.warn(
-        "Passing 'rhs' to cholesky() is deprecated and will be removed in 2.0; use cholesky_solve(cov, rhs) instead.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return cholesky_solve(cov, rhs)
 
 
 def cholesky_solve(cov: Matrix, rhs: Vector | Matrix) -> Vector | Matrix:
@@ -128,37 +86,3 @@ def _factored_solver(cov: Matrix) -> Callable[[Vector | Matrix], Vector | Matrix
         with contextlib.suppress(np.linalg.LinAlgError):
             _cholesky(cov)  # raises LinAlgError unless cov is positive-definite
     return lambda rhs: cast("Vector | Matrix", np.linalg.solve(cov, rhs))
-
-
-def is_positive_definite(matrix: Matrix) -> bool:
-    """Return True if *matrix* is symmetric positive-definite, False otherwise.
-
-    The check is performed via an attempted Cholesky decomposition — the most
-    numerically reliable way to test positive-definiteness for symmetric matrices.
-
-    This function is side-effect-free: it raises no exceptions and emits no
-    warnings.  It is suitable for use as a guard before passing a matrix to a
-    linear solver.
-
-    Args:
-        matrix: Square matrix to test.
-
-    Returns:
-        ``True`` if the matrix is positive-definite, ``False`` otherwise.
-
-    Example:
-        >>> import numpy as np
-        >>> from cvxcla._linalg.decomposition.cholesky import is_positive_definite
-        >>> is_positive_definite(np.eye(3))
-        True
-        >>> is_positive_definite(np.array([[1.0, 2.0], [2.0, 1.0]]))
-        False
-        >>> is_positive_definite(np.array([[1.0, 0.5], [0.5, 1.0]]))
-        True
-    """
-    try:
-        cholesky(matrix)
-    except np.linalg.LinAlgError:
-        return False
-    else:
-        return True
