@@ -139,6 +139,14 @@ To include plotting support (Plotly and Kaleido):
 pip install cvxcla[plot]
 ```
 
+Two more extras are available: `polars`, for exporting results with `to_polars`, and
+`scipy`, which speeds up the linear algebra:
+
+```bash
+pip install cvxcla[polars]
+pip install cvxcla[scipy]
+```
+
 ### Development Setup
 
 To set up a development environment:
