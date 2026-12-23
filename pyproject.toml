@@ -24,8 +24,8 @@ authors = [{name = "Thomas Schmelzer", email = "thomas.schmelzer@gmail.com"}]
 
 [project.optional-dependencies]
 plot = [
-    # plotly 6.1 is the first release that can export figures with kaleido 1.x
-    "plotly>=6.1.0",
+    # plotly 6.1.1 is the first release that kaleido 1.x supports for exporting figures
+    "plotly>=6.1.1",
     "kaleido>=1.0.0",
 ]
 scipy = [
