@@ -165,9 +165,9 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "highspy", specifier = ">=1.7" },
-    { name = "kaleido", marker = "extra == 'plot'", specifier = "==1.5.2" },
+    { name = "kaleido", marker = "extra == 'plot'", specifier = ">=1.0.0" },
     { name = "numpy", specifier = ">=2.0.0" },
-    { name = "plotly", marker = "extra == 'plot'", specifier = ">=6.0.1" },
+    { name = "plotly", marker = "extra == 'plot'", specifier = ">=6.1.0" },
     { name = "polars", marker = "extra == 'polars'", specifier = ">=1.0" },
     { name = "scipy", marker = "extra == 'scipy'", specifier = ">=1.11" },
 ]
