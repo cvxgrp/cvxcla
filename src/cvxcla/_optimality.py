@@ -8,7 +8,7 @@ so the dependency runs one way, ``cla`` and ``certificate`` -> ``_optimality``.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import islice, pairwise
 from typing import Protocol
 
@@ -261,41 +261,50 @@ def _vertex_multipliers(
 _BLOCK_ENTRIES = 25_000  # pragma: no mutate
 
 
-def _block(
-    weights: NDArray[np.float64],
-    lams: NDArray[np.float64],
-    matvec: _MatVec,
-    mean: NDArray[np.float64],
-    q: NDArray[np.float64],
-    lower: NDArray[np.float64],
-    upper: NDArray[np.float64],
-    a: NDArray[np.float64],
-    b: NDArray[np.float64],
-    g: NDArray[np.float64],
-    h: NDArray[np.float64],
-    tol: float,
-) -> KKTResiduals:
-    """KKT residuals of ``min 1/2 w'Sw - (q + lam mu)'w`` s.t. ``Aw = b, Gw <= h, l <= w <= u``.
+@dataclass(frozen=True)
+class _Program:
+    """The data of ``min 1/2 w'Sw - (q + lam mu)'w`` s.t. ``Aw = b, Gw <= h, l <= w <= u``.
 
-    Each column of ``weights`` is one point, at the matching entry of ``lams``. Every point
-    is tested on its own active set; the work is shared only in its shape. One operator
-    product covers the block, and each point's rows ``[A; G_active]`` restricted to its free
-    coordinates are padded to one shape (inactive rows and fixed coordinates zeroed), which
-    adds only zero singular values. One stacked SVD then gives every point's rank, at the
-    cutoff of :func:`numpy.linalg.lstsq` and :func:`numpy.linalg.matrix_rank`
-    (``s_max * eps * max(free, active rows)``), and its minimum-norm multipliers.
-
-    Returns the largest residual of each condition over the block's points, as
-    :meth:`KKTResiduals.including` would fold them one at a time (a NaN residual is
-    skipped, as there), without building a :class:`PointResiduals` per point.
+    ``matvec`` applies ``S`` to one point or to a block of them, and ``tol`` is the distance
+    within which a bound or an inequality row counts as active.
     """
-    at_upper, at_lower = bound_masks(weights, lower[:, None], upper[:, None], tol)
-    free = ~(at_lower | at_upper)
-    slack = g @ weights - h[:, None]
-    active = np.abs(slack) <= tol
-    m = a.shape[0]
 
-    sw = np.asarray(matvec(weights), dtype=np.float64).reshape(weights.shape)
+    matvec: _MatVec
+    mean: NDArray[np.float64]
+    q: NDArray[np.float64]
+    lower: NDArray[np.float64]
+    upper: NDArray[np.float64]
+    a: NDArray[np.float64]
+    b: NDArray[np.float64]
+    g: NDArray[np.float64]
+    h: NDArray[np.float64]
+    tol: float
+
+
+@dataclass(frozen=True)
+class _ActiveSets:
+    """The active set of every point of a block, one column per point."""
+
+    at_lower: NDArray[np.bool_]
+    at_upper: NDArray[np.bool_]
+    free: NDArray[np.bool_]
+    slack: NDArray[np.float64]  # G w - h
+    active: NDArray[np.bool_]  # the inequality rows within tol of h
+
+
+def _active_sets(weights: NDArray[np.float64], program: _Program) -> _ActiveSets:
+    """Read each point's active bounds and inequality rows off its weights."""
+    at_upper, at_lower = bound_masks(weights, program.lower[:, None], program.upper[:, None], program.tol)
+    slack = program.g @ weights - program.h[:, None]
+    return _ActiveSets(at_lower, at_upper, ~(at_lower | at_upper), slack, np.abs(slack) <= program.tol)
+
+
+def _gradient(
+    weights: NDArray[np.float64], lams: NDArray[np.float64], program: _Program
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the objective's gradient at each point, and the scale its residuals are relative to."""
+    mean, q = program.mean, program.q
+    sw = np.asarray(program.matvec(weights), dtype=np.float64).reshape(weights.shape)
     grad = sw - q[:, None] - lams[None, :] * mean[:, None]
     scale = np.maximum.reduce(
         [
@@ -305,16 +314,33 @@ def _block(
             lams * float(np.max(np.abs(mean), initial=0.0)),
         ]
     )
+    return grad, scale
 
-    # rows[p] = [A; G] with the inactive inequality rows of point p zeroed
-    on = np.vstack([np.ones((m, lams.size), dtype=bool), active])  # (k, P)
-    rows = np.vstack([a, g])
-    k = rows.shape[0]
+
+def _multipliers(
+    grad: NDArray[np.float64],
+    scale: NDArray[np.float64],
+    rows: NDArray[np.float64],
+    sets: _ActiveSets,
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+    """Return each point's multipliers of ``rows = [A; G]``, and which points are vertices.
+
+    Each point's rows ``[A; G_active]`` restricted to its free coordinates are padded to one
+    shape (inactive rows and fixed coordinates zeroed), which adds only zero singular values.
+    One stacked SVD then gives every point's rank, at the cutoff of :func:`numpy.linalg.lstsq`
+    and :func:`numpy.linalg.matrix_rank` (``s_max * eps * max(free, active rows)``), and its
+    minimum-norm multipliers. A point whose rank falls short of its rows is a vertex, and
+    takes its multipliers from :func:`_vertex_multipliers`.
+    """
+    k, points = rows.shape[0], grad.shape[1]
+    m = k - sets.active.shape[0]
+    free = sets.free
+    on = np.vstack([np.ones((m, points), dtype=bool), sets.active])  # (k, P)
     count = on.sum(axis=0)
-    mult = np.zeros((k, lams.size))
+    mult = np.zeros((k, points))
     vertex = count > 0
     if k:
-        # (P, n, k): rows[p][:, free].T, padded with zeros
+        # (P, n, k): the rows of point p on its free coordinates, transposed and padded with zeros
         stacked = (rows.T[None, :, :] * free.T[:, :, None]) * on.T[:, None, :]
         u, sv, vt = np.linalg.svd(stacked, full_matrices=False)
         cutoff = sv[:, :1] * np.finfo(np.float64).eps * np.maximum(free.sum(axis=0), count)[:, None]
@@ -327,23 +353,41 @@ def _block(
         index = np.flatnonzero(on[:, j])
         mult[:, j] = 0.0
         mult[index, j] = _vertex_multipliers(
-            grad[:, j], rows[index], m, free[:, j], at_lower[:, j], at_upper[:, j], scale[j]
+            grad[:, j], rows[index], m, free[:, j], sets.at_lower[:, j], sets.at_upper[:, j], scale[j]
         )
+    return mult, vertex
 
-    full = grad + rows.T @ mult  # gradient of the Lagrangian without the bound terms
+
+def _primal(weights: NDArray[np.float64], program: _Program, sets: _ActiveSets) -> NDArray[np.float64]:
+    """The largest violation of a bound, equality or inequality at each point."""
+    primal: NDArray[np.float64] = np.maximum.reduce(
+        [
+            np.max(np.maximum(program.lower[:, None] - weights, 0.0), axis=0, initial=0.0),
+            np.max(np.maximum(weights - program.upper[:, None], 0.0), axis=0, initial=0.0),
+            np.max(np.abs(program.a @ weights - program.b[:, None]), axis=0, initial=0.0),
+            np.max(np.maximum(sets.slack, 0.0), axis=0, initial=0.0),
+        ]
+    )
+    return primal
+
+
+def _dual_and_complementarity(
+    full: NDArray[np.float64],
+    ineq_mult: NDArray[np.float64],
+    weights: NDArray[np.float64],
+    program: _Program,
+    sets: _ActiveSets,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """The largest sign violation of a multiplier, and multiplier-slack product, at each point.
+
+    ``full`` is the gradient of the Lagrangian without the bound terms, which the bound
+    multipliers balance; ``ineq_mult`` holds the multipliers of the inequality rows.
+    """
+    at_lower, at_upper = sets.at_lower, sets.at_upper
     # A pinned asset (on both bounds) takes any multiplier: neither is tested.
     nu_lower = np.where(at_lower & ~at_upper, full, 0.0)  # multiplier of l <= w: must be >= 0
     nu_upper = np.where(at_upper & ~at_lower, -full, 0.0)  # multiplier of w <= u: must be >= 0
-    eta = np.where(active, mult[m:], 0.0)  # multipliers of the active inequality rows: >= 0
-
-    primal = np.maximum.reduce(
-        [
-            np.max(np.maximum(lower[:, None] - weights, 0.0), axis=0, initial=0.0),
-            np.max(np.maximum(weights - upper[:, None], 0.0), axis=0, initial=0.0),
-            np.max(np.abs(a @ weights - b[:, None]), axis=0, initial=0.0),
-            np.max(np.maximum(slack, 0.0), axis=0, initial=0.0),
-        ]
-    )
+    eta = np.where(sets.active, ineq_mult, 0.0)  # multipliers of the active inequality rows: >= 0
     dual = np.maximum.reduce(
         [
             np.max(np.maximum(-nu_lower, 0.0), axis=0, initial=0.0),
@@ -353,18 +397,41 @@ def _block(
     )
     # Slacks are masked to the active set before the product: an infinite bound has an
     # infinite slack, and 0 * inf would turn an inactive coordinate's term into nan.
+    to_lower = np.where(at_lower, weights - program.lower[:, None], 0.0)
+    to_upper = np.where(at_upper, program.upper[:, None] - weights, 0.0)
     complementarity = np.maximum.reduce(
         [
-            np.max(np.abs(nu_lower * np.where(at_lower, weights - lower[:, None], 0.0)), axis=0, initial=0.0),
-            np.max(np.abs(nu_upper * np.where(at_upper, upper[:, None] - weights, 0.0)), axis=0, initial=0.0),
-            np.max(np.abs(eta * np.where(active, slack, 0.0)), axis=0, initial=0.0),
+            np.max(np.abs(nu_lower * to_lower), axis=0, initial=0.0),
+            np.max(np.abs(nu_upper * to_upper), axis=0, initial=0.0),
+            np.max(np.abs(eta * np.where(sets.active, sets.slack, 0.0)), axis=0, initial=0.0),
         ]
     )
-    stationarity = np.max(np.abs(np.where(free, full, 0.0)), axis=0, initial=0.0)
+    return dual, complementarity
+
+
+def _block(weights: NDArray[np.float64], lams: NDArray[np.float64], program: _Program) -> KKTResiduals:
+    """The largest KKT residuals of ``program`` over a block of points.
+
+    Each column of ``weights`` is one point, at the matching entry of ``lams``. Every point
+    is tested on its own active set; the work is shared only in its shape: one operator
+    product and one stacked SVD (see :func:`_multipliers`) cover the block.
+
+    Returns the largest residual of each condition over the block's points, as
+    :meth:`KKTResiduals.including` would fold them one at a time (a NaN residual is
+    skipped, as there), without building a :class:`PointResiduals` per point.
+    """
+    sets = _active_sets(weights, program)
+    grad, scale = _gradient(weights, lams, program)
+    rows = np.vstack([program.a, program.g])
+    mult, vertex = _multipliers(grad, scale, rows, sets)
+    full = grad + rows.T @ mult  # gradient of the Lagrangian without the bound terms
+    ineq_mult = mult[program.a.shape[0] :]
+    dual, complementarity = _dual_and_complementarity(full, ineq_mult, weights, program, sets)
+    stationarity = np.max(np.abs(np.where(sets.free, full, 0.0)), axis=0, initial=0.0)
     return KKTResiduals(
         points=int(lams.size),
         vertices=int(np.count_nonzero(vertex)),
-        primal=_largest(primal),
+        primal=_largest(_primal(weights, program, sets)),
         stationarity=_largest(stationarity / scale),
         dual=_largest(dual / scale),
         complementarity=_largest(complementarity / scale),
@@ -566,15 +633,11 @@ def _residuals(
     n = cla.dimension
     matvec = _as_matvec(cla.covariance_operator if covariance is None else covariance, n)
     q, a, b, g, h = _constraints(cla)
+    program = _Program(matvec, cla.mean, q, cla.lower_bounds, cla.upper_bounds, a, b, g, h, tol)
     points = _trace_points(cla, fractions, above)
     if cla.leverage is None:
-        lower, upper = cla.lower_bounds, cla.upper_bounds
-        return _fold(
-            points,
-            lambda w, lams: _block(w, lams, matvec, cla.mean, q, lower, upper, a, b, g, h, tol),
-            _width(n, a.shape[0] + g.shape[0]),
-        )
-    return _certify_leveraged(cla, points, matvec, q, a, b, g, h, tol)
+        return _fold(points, lambda w, lams: _block(w, lams, program), _width(n, a.shape[0] + g.shape[0]))
+    return _certify_leveraged(program, cla.leverage, points)
 
 
 def _constraints(
@@ -609,28 +672,28 @@ def _legs(
 
 
 def _certify_leveraged(
-    cla: SolvedProblem,
-    points: Iterable[tuple[float, NDArray[np.float64]]],
-    matvec: _MatVec,
-    q: NDArray[np.float64],
-    a: NDArray[np.float64],
-    b: NDArray[np.float64],
-    g: NDArray[np.float64],
-    h: NDArray[np.float64],
-    tol: float,
+    program: _Program, leverage: float, points: Iterable[tuple[float, NDArray[np.float64]]]
 ) -> KKTResiduals:
     """Certify a leverage-capped trace on its long/short lift, where the cap is one more row."""
-    lift, leg_lower, leg_upper, leg_asset, leg_sign = _legs(cla.lower_bounds, cla.upper_bounds)
-    g_lift = np.vstack([g @ lift, np.ones((1, lift.shape[1]))])  # G P x <= h, then the cap 1'x <= c
-    h_lift = np.concatenate([h, [cla.leverage]])
+    lift, leg_lower, leg_upper, leg_asset, leg_sign = _legs(program.lower, program.upper)
 
     def lifted(x: NDArray[np.float64]) -> NDArray[np.float64]:
-        return lift.T @ matvec(lift @ x)
+        return lift.T @ program.matvec(lift @ x)
 
-    mean, q_lift, a_lift = lift.T @ cla.mean, lift.T @ q, a @ lift
+    legs = replace(
+        program,
+        matvec=lifted,
+        mean=lift.T @ program.mean,
+        q=lift.T @ program.q,
+        lower=leg_lower,
+        upper=leg_upper,
+        a=program.a @ lift,
+        g=np.vstack([program.g @ lift, np.ones((1, lift.shape[1]))]),  # G P x <= h, then the cap 1'x <= c
+        h=np.concatenate([program.h, [leverage]]),
+    )
 
     def block(w: NDArray[np.float64], lams: NDArray[np.float64]) -> KKTResiduals:
         x = np.maximum(leg_sign[:, None] * w[leg_asset], 0.0)
-        return _block(x, lams, lifted, mean, q_lift, leg_lower, leg_upper, a_lift, b, g_lift, h_lift, tol)
+        return _block(x, lams, legs)
 
-    return _fold(points, block, _width(lift.shape[1], a.shape[0] + g_lift.shape[0]))
+    return _fold(points, block, _width(lift.shape[1], legs.a.shape[0] + legs.g.shape[0]))
