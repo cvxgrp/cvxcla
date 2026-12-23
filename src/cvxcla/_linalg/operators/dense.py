@@ -166,7 +166,9 @@ class IncrementalDenseOperator(DenseOperator):
     def _refactor(self, cur: np.ndarray) -> None:
         """Invert ``A[cur, cur]`` from scratch into slots ``0..len(cur)-1``, in *cur* order."""
         k = cur.size
-        inv = np.linalg.inv(self._a[np.ix_(cur, cur)])  # may raise: leave the cache intact
+        # The explicit inverse is the cache itself: _insert and _delete update it by rank-one terms,
+        # which a solve against one right-hand side cannot provide. It may raise: leave the cache intact.
+        inv = np.linalg.inv(self._a[np.ix_(cur, cur)])  # nosemgrep: rhiza.numpy-avoid-inv
         self._slot[self._order[: self._k]] = -1
         self._order[:k] = cur
         self._slot[cur] = self._range[:k]
