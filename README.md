@@ -355,9 +355,10 @@ lasso = Lasso.problem(X, y).trace()
 ```
 
 It carries the same constraints the CLA does. Add general inequality rows `Gβ ≤ h`
-(with `h > 0`, e.g. per-group exposure caps), or restrict to the **non-negative
-LASSO** `β ≥ 0` — where the ℓ₁ penalty collapses to the linear term `λ·1ᵀβ`, making
-it exactly the CLA's box-bounded parametric QP:
+(e.g. per-group exposure caps, with `h > 0`; zero and negative entries of `h` are
+accepted too, see below), or restrict to the **non-negative LASSO** `β ≥ 0` — where
+the ℓ₁ penalty collapses to the linear term `λ·1ᵀβ`, making it exactly the CLA's
+box-bounded parametric QP:
 
 ```python
 # group-exposure caps G beta <= h (cap features 0–3 and 4–7)
@@ -394,7 +395,9 @@ through the CLA in the *penalty form*: each coefficient is split into a long and
 short leg, `β = Sz` with `z ≥ 0`, and the penalty `λ‖β‖₁` becomes a cost of `λ`
 per unit of gross position, so the CLA's tilt is `λ` itself (covariance `SᵀXᵀXS`,
 expected returns `−1`, benchmark `q = SᵀXᵀy`). Caps, signs, `Aβ = b` and inequality
-rows `Gβ ≤ h` (with `h ≥ 0`) combine:
+rows `Gβ ≤ h` combine, and `h` may have any sign: a negative entry is a row that
+excludes `β = 0`, such as the floor `−βⱼ ≤ −lⱼ`. Rows `Aβ = 0` together with a finite
+bound or inequality rows are traced this way too:
 
 ```python
 # beta_0..2 >= 0, and every |beta_j| <= 2
@@ -420,25 +423,21 @@ assert all((D @ bp.beta <= 1e-12).all() for bp in lasso.path)
 ```
 
 Homogeneous rows (`h = 0`) are all tight at `β = 0`, so they start on a degenerate
-vertex. They are traced twice, relaxed to `h = ε` and `h = 2ε`, and on a fixed
-sequence of active sets every knot is affine in `h`, so `2·path(ε) − path(2ε)` is the
-exact path at `h = 0`. The result is returned only after it passes an optimality
-certificate: a linear program finds the best multipliers at every knot and segment
-midpoint, and the conditions must hold to rounding.
+vertex; so do rows `Aβ = 0` in this form, and they are treated alike. They are traced
+twice, relaxed to `h = ε` and `h = 2ε`, and on a fixed sequence of active sets every
+knot is affine in `h`, so `2·path(ε) − path(2ε)` is the exact path at `h = 0`. The
+result is returned only after it passes an optimality certificate: a linear program
+finds the best multipliers at every knot and segment midpoint, and the conditions must
+hold to rounding.
 
 The two routes have these limits:
-- `Aβ = 0` takes signs (bounds of `0` or `±∞`) but neither a finite cap nor
-  `inequality` rows: the rescaling cannot carry them, and the penalty form starts on
-  a degenerate vertex
-- homogeneous inequality rows are declined if the two relaxed traces take different
-  sequences of active sets, or if the extrapolated path fails its certificate
-- `Aβ = b` with `b ≠ 0` needs a unique smallest-`ℓ₁` point on `Aβ = b` to start
-  from; the fully invested `1ᵀβ = 1` has a whole face of them and is refused
-- under `Aβ = 0` the Gram `XᵀX` must be positive definite, so the constrained
-  least-squares end is unique
 
-Block-structured homogeneous rows, such as two groups that each sum to zero, make
-the first vertex degenerate and are refused.
+- homogeneous rows in the penalty form are declined with a `DegenerateProblemError` if
+  every relaxation tried fails, because the two relaxed traces take different sequences
+  of active sets or the extrapolated path fails its certificate
+- constraints that contradict each other raise an `InfeasibleProblemError`
+- under `Aβ = 0` with more features than observations the least-squares fit is not
+  unique, and the path ends at the first breakpoint whose fit interpolates the data
 
 ### One curve, two literatures
 
