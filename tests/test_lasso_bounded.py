@@ -591,7 +591,10 @@ class TestRelaxationLadder:
 
     def test_declined_when_a_smaller_relaxation_cannot_start(self):
         """An error of the CLA after the first relaxation ends the ladder and declines the problem."""
-        x, y, rows = _close_knots(3e-7)
+        x = np.array([[-2.0, 2.0, -2.0], [2.0, -1.0, 2.0], [0.0, -2.0, 0.0], [0.0, 0.0, 0.0], [1.0, 2.0, 1.0]])
+        x[1, 2] += 5e-7  # the last feature all but repeats the first: a near-singular free block
+        y = np.array([3.0, 1.0, 0.0, -3.0, 3.0])
+        rows = {"a": np.ones((1, 3)), "b": np.zeros(1), "lower": np.full(3, -0.4), "upper": np.full(3, 0.4)}
         with pytest.raises(DegenerateProblemError, match=r"violates the optimality conditions.*cannot start"):
             Lasso(x, y, **rows)
 
