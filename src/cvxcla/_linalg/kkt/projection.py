@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import cast
 
 import numpy as np
 
@@ -89,5 +88,5 @@ class AffineProjection:
                 self._solve_gram = _factored_solver(self._gram)
             else:
                 gram = self._gram
-                self._solve_gram = lambda rhs: cast("Vector | Matrix", np.linalg.solve(gram, rhs))
+                self._solve_gram = lambda rhs: np.linalg.solve(gram, rhs)
         return self._solve_gram

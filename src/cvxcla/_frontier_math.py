@@ -145,8 +145,8 @@ def locate_return(returns: NDArray[np.float64], target: float) -> tuple[int, flo
         ValueError: If ``target`` is outside the range of ``returns``.
     """
     slack = 1e-12 * max(1.0, float(np.abs(returns).max()))
-    if not returns.min() - slack <= target <= returns.max() + slack:
-        span = f"[{returns.min():.6g}, {returns.max():.6g}]"
+    if not np.min(returns) - slack <= target <= np.max(returns) + slack:
+        span = f"[{np.min(returns):.6g}, {np.max(returns):.6g}]"
         msg = f"target return {target:.6g} is outside the frontier's range {span}"
         raise ValueError(msg)
     for i, (r0, r1) in enumerate(itertools.pairwise(returns)):
@@ -171,7 +171,7 @@ def locate_volatility(
     Raises:
         ValueError: If ``target`` is outside ``[lowest, max(volatility)]``.
     """
-    highest = float(volatility.max())
+    highest = float(np.max(volatility))
     slack = 1e-12 * max(1.0, highest)
     if not lowest - slack <= target <= highest + slack:
         msg = f"target volatility {target:.6g} is outside the frontier's range [{lowest:.6g}, {highest:.6g}]"

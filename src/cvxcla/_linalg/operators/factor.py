@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 import numpy as np
 
 from ..core.exceptions import DimensionMismatchError, NonSquareMatrixError, NotAMatrixError
@@ -137,7 +135,7 @@ class FactorOperator(SymmetricOperator):
     def _inner_inverse(self) -> Matrix:
         """Return ``Delta^{-1}``, computed on the first solve and cached (``Delta`` is fixed)."""
         if self._delta_inv is None:
-            self._delta_inv = cast("Matrix", np.linalg.solve(self._delta, np.eye(self._delta.shape[0])))
+            self._delta_inv = np.linalg.solve(self._delta, np.eye(self._delta.shape[0]))
         return self._delta_inv
 
     def rcond_free(self, free: object) -> float:

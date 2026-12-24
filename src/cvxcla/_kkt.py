@@ -311,7 +311,7 @@ def guard_active_rows(c: NDArray[np.float64], free_in: NDArray[np.bool_], lamb: 
     block = c[:, free_in]
     n_free = block.shape[1]
     # The squared row norms; np.linalg.norm(block, axis=1) is their square root.
-    squares = np.add.reduce(block * block, axis=1)
+    squares = np.sum(block * block, axis=1)
     if n_free >= rows and (squares > 0).all():
         if rows == 1:
             # One nonzero row has a single singular value, so its spread is 1: no SVD needed.

@@ -109,7 +109,7 @@ def _null_space(a: NDArray[np.float64]) -> NDArray[np.float64]:
     same cut-off as :func:`scipy.linalg.null_space`.
     """
     _, s, vh = np.linalg.svd(a, full_matrices=True)
-    tol = max(a.shape) * np.finfo(np.float64).eps * s.max(initial=0.0)
+    tol = max(a.shape) * np.finfo(np.float64).eps * np.max(s, initial=0.0)
     rank = int(np.count_nonzero(s > tol))
     return np.asarray(vh[rank:].T, dtype=np.float64)
 
