@@ -33,8 +33,7 @@ scipy = [
 ]
 polars = [
     # polars 1.x silently returns None from Series methods on Python 3.15
-    "polars>=1.0; python_version < '3.15'",
-    "polars>=2.0.0; python_version >= '3.15'",
+    "polars>=2.0.0",
 ]
 
 [project.urls]

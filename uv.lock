@@ -186,8 +186,7 @@ requires-dist = [
     { name = "kaleido", marker = "extra == 'plot'", specifier = ">=1.0.0" },
     { name = "numpy", specifier = ">=2.0.0" },
     { name = "plotly", marker = "extra == 'plot'", specifier = ">=6.1.1" },
-    { name = "polars", marker = "python_full_version >= '3.15' and extra == 'polars'", specifier = ">=2.0.0" },
-    { name = "polars", marker = "python_full_version < '3.15' and extra == 'polars'", specifier = ">=1.0" },
+    { name = "polars", marker = "extra == 'polars'", specifier = ">=2.0.0" },
     { name = "scipy", marker = "extra == 'scipy'", specifier = ">=1.11" },
 ]
 provides-extras = ["plot", "polars", "scipy"]
