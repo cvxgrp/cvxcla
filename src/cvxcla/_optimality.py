@@ -182,7 +182,7 @@ def _null_space(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
     """
     rows, cols = matrix.shape
     _, s, vt = np.linalg.svd(matrix, full_matrices=True)
-    tol = (s.max() if s.size else 0.0) * np.finfo(np.float64).eps * max(rows, cols)
+    tol = (np.max(s) if s.size else 0.0) * np.finfo(np.float64).eps * max(rows, cols)
     rank = int(np.sum(s > tol))
     return np.asarray(vt[rank:].T, dtype=np.float64)
 
@@ -306,13 +306,14 @@ def _gradient(
     mean, q = program.mean, program.q
     sw = np.asarray(program.matvec(weights), dtype=np.float64).reshape(weights.shape)
     grad = sw - q[:, None] - lams[None, :] * mean[:, None]
-    scale = np.maximum.reduce(
+    scale = np.max(
         [
             np.ones_like(lams),
             np.max(np.abs(sw), axis=0, initial=0.0),
             np.full_like(lams, float(np.max(np.abs(q), initial=0.0))),
             lams * float(np.max(np.abs(mean), initial=0.0)),
-        ]
+        ],
+        axis=0,
     )
     return grad, scale
 
@@ -360,13 +361,14 @@ def _multipliers(
 
 def _primal(weights: NDArray[np.float64], program: _Program, sets: _ActiveSets) -> NDArray[np.float64]:
     """The largest violation of a bound, equality or inequality at each point."""
-    primal: NDArray[np.float64] = np.maximum.reduce(
+    primal: NDArray[np.float64] = np.max(
         [
             np.max(np.maximum(program.lower[:, None] - weights, 0.0), axis=0, initial=0.0),
             np.max(np.maximum(weights - program.upper[:, None], 0.0), axis=0, initial=0.0),
             np.max(np.abs(program.a @ weights - program.b[:, None]), axis=0, initial=0.0),
             np.max(np.maximum(sets.slack, 0.0), axis=0, initial=0.0),
-        ]
+        ],
+        axis=0,
     )
     return primal
 
@@ -388,23 +390,25 @@ def _dual_and_complementarity(
     nu_lower = np.where(at_lower & ~at_upper, full, 0.0)  # multiplier of l <= w: must be >= 0
     nu_upper = np.where(at_upper & ~at_lower, -full, 0.0)  # multiplier of w <= u: must be >= 0
     eta = np.where(sets.active, ineq_mult, 0.0)  # multipliers of the active inequality rows: >= 0
-    dual = np.maximum.reduce(
+    dual = np.max(
         [
             np.max(np.maximum(-nu_lower, 0.0), axis=0, initial=0.0),
             np.max(np.maximum(-nu_upper, 0.0), axis=0, initial=0.0),
             np.max(np.maximum(-eta, 0.0), axis=0, initial=0.0),
-        ]
+        ],
+        axis=0,
     )
     # Slacks are masked to the active set before the product: an infinite bound has an
     # infinite slack, and 0 * inf would turn an inactive coordinate's term into nan.
     to_lower = np.where(at_lower, weights - program.lower[:, None], 0.0)
     to_upper = np.where(at_upper, program.upper[:, None] - weights, 0.0)
-    complementarity = np.maximum.reduce(
+    complementarity = np.max(
         [
             np.max(np.abs(nu_lower * to_lower), axis=0, initial=0.0),
             np.max(np.abs(nu_upper * to_upper), axis=0, initial=0.0),
             np.max(np.abs(eta * np.where(sets.active, sets.slack, 0.0)), axis=0, initial=0.0),
-        ]
+        ],
+        axis=0,
     )
     return dual, complementarity
 
@@ -440,7 +444,7 @@ def _block(weights: NDArray[np.float64], lams: NDArray[np.float64], program: _Pr
 
 def _largest(values: NDArray[np.float64]) -> float:
     """The largest entry, at least ``0``, skipping NaN as ``max(0.0, ...)`` folded point by point does."""
-    return float(np.fmax.reduce(values, initial=0.0))
+    return float(np.nanmax(values, initial=0.0))
 
 
 def _merged(first: KKTResiduals, second: KKTResiduals) -> KKTResiduals:

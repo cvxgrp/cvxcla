@@ -13,6 +13,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 
 dependencies = [
@@ -32,7 +33,9 @@ scipy = [
     "scipy>=1.11",
 ]
 polars = [
-    "polars>=1.0",
+    # polars 1.x silently returns None from Series methods on Python 3.15
+    "polars>=1.0; python_version < '3.15'",
+    "polars>=2.0.0; python_version >= '3.15'",
 ]
 
 [project.urls]
@@ -49,7 +52,7 @@ dev = [
     # hence dev-only.
     "jquantstats==0.13.1",
     # jquantstats is polars-native; also what Frontier.to_polars returns.
-    "polars==1.44.2",
+    "polars==2.2.0",
 ]
 test = [
     "pytest>=9.0",

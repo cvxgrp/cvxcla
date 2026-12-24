@@ -215,7 +215,7 @@ def select_next_event(
     tied = (l_mat >= lam_max - tie_window(lam_max, tol, scale)) & (l_mat > floor)  # pragma: no mutate
     if prefer is None:
         # The first tied entry in row-major order: the lowest (coordinate, event type).
-        sec, direction = divmod(int(tied.argmax()), tied.shape[1])
+        sec, direction = divmod(int(np.argmax(tied)), tied.shape[1])
     else:
         ties = np.argwhere(tied)
         preferred = ties[ties[:, 0] == prefer]
