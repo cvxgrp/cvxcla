@@ -76,7 +76,7 @@ def bordered_solve(
     # Schur complement C H_FF^{-1} C.T and the multipliers, then back-substitute.
     schur = c_free @ y
     d_2d = d.reshape(mc, -1)
-    nu = np.asarray(np.linalg.solve(schur, c_free @ z - d_2d), dtype=np.float64)
+    nu = np.linalg.solve(schur, c_free @ z - d_2d)
     x = z - y @ nu
 
     if vector_rhs:

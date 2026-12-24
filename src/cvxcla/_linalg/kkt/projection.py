@@ -88,5 +88,5 @@ class AffineProjection:
                 self._solve_gram = _factored_solver(self._gram)
             else:
                 gram = self._gram
-                self._solve_gram = lambda rhs: np.asarray(np.linalg.solve(gram, rhs), dtype=np.float64)
+                self._solve_gram = lambda rhs: np.linalg.solve(gram, rhs)
         return self._solve_gram

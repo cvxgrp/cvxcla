@@ -85,4 +85,4 @@ def _factored_solver(cov: Matrix) -> Callable[[Vector | Matrix], Vector | Matrix
     else:
         with contextlib.suppress(np.linalg.LinAlgError):
             _cholesky(cov)  # raises LinAlgError unless cov is positive-definite
-    return lambda rhs: np.asarray(np.linalg.solve(cov, rhs), dtype=np.float64)
+    return lambda rhs: np.linalg.solve(cov, rhs)

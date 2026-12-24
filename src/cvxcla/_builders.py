@@ -23,17 +23,11 @@ Anything the explicit constructor cannot trace, the builder cannot express eithe
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Generic, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
 
 from .operators import QuadraticForm
-
-#: The solver a builder constructs. Bound at the call site by ``CLA.problem`` /
-#: ``Lasso.problem``, so ``trace()`` returns the concrete class rather than
-#: ``Any`` -- without this module importing either of them.
-SolverT = TypeVar("SolverT")
 
 
 def _as_block(
@@ -103,7 +97,10 @@ def _stack(
     return np.vstack(lhs_blocks), np.concatenate(rhs_blocks)
 
 
-class ProblemBuilder(Generic[SolverT]):
+# ``SolverT`` is the solver a builder constructs. Bound at the call site by ``CLA.problem`` /
+# ``Lasso.problem``, so ``trace()`` returns the concrete class rather than
+# ``Any`` -- without this module importing either of them.
+class ProblemBuilder[SolverT]:
     """Chainable builder that assembles the polyhedral pieces of a CLA problem.
 
     A thin, chainable convenience layer over the explicit
@@ -358,7 +355,7 @@ class ProblemBuilder(Generic[SolverT]):
         return self._lower, self._upper
 
 
-class LassoBuilder(Generic[SolverT]):
+class LassoBuilder[SolverT]:
     """Chainable builder for a LASSO regularisation-path problem.
 
     The LASSO counterpart of :class:`ProblemBuilder`. Construct one via

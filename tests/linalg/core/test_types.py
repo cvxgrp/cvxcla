@@ -24,5 +24,5 @@ def test_vector_is_ndarray() -> None:
 
 def test_aliases_are_float64_ndarray_types() -> None:
     """Matrix and Vector are precisely NDArray[float64] at runtime."""
-    assert Matrix == npt.NDArray[np.float64]
-    assert Vector == npt.NDArray[np.float64]
+    assert Matrix.__value__ == npt.NDArray[np.float64]
+    assert Vector.__value__ == npt.NDArray[np.float64]
