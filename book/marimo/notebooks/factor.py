@@ -4,7 +4,7 @@
 #     "marimo==0.14.13",
 #     "numpy==2.3.0",
 #     "plotly==6.7.0",
-#     "polars==1.44.1",
+#     "polars==2.2.0",
 #     "jquantstats==0.11.0",
 #     "cvxcla"
 # ]
