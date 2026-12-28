@@ -193,7 +193,7 @@ provides-extras = ["plot", "polars", "scipy"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "jquantstats", specifier = "==0.13.1" },
+    { name = "jquantstats", specifier = "==0.13.2" },
     { name = "marimo", specifier = "==0.26.1" },
     { name = "pandas", specifier = "==3.1.2" },
     { name = "polars", specifier = "==2.2.0" },
@@ -347,7 +347,7 @@ wheels = [
 
 [[package]]
 name = "jquantstats"
-version = "0.13.1"
+version = "0.13.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jinja2" },
@@ -357,9 +357,9 @@ dependencies = [
     { name = "polars" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e4/ec/3faaf257be8999d7dfbe827ca6feca9dd10818ae94e4f806e09eada2e8d1/jquantstats-0.13.1.tar.gz", hash = "sha256:2a308537800f37cfcf482e75188a942052b07086c3ed1ea994a3cd3bf64bd7fd", size = 171841, upload-time = "2026-10-23T07:20:10.139Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e5/7f/227f24a51bab23ec8463a2e7cf1a41151c9194e3d564dacf37d62637871e/jquantstats-0.13.2.tar.gz", hash = "sha256:4ac289d383584fb1a96c8a8b7dfa762a20e78d58c6a14be3177f5ff53ff84e9e", size = 171941, upload-time = "2026-12-01T19:20:18.004Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/83/2d/097607a8c04a29cdeeb503840fc1de92778e6272ccedd4f9b53fc4504a67/jquantstats-0.13.1-py3-none-any.whl", hash = "sha256:db23e1c402a64374e90fed562934d0f33bf000d08df747539c351cb2e8c6cef6", size = 209364, upload-time = "2026-10-23T07:20:08.446Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/0e/e836f8b46dea6ee4b62effe82fba3873837df4ad371544ab0a6519f76a52/jquantstats-0.13.2-py3-none-any.whl", hash = "sha256:df872bc18a12cb56a8ee580c4efde5ff7c0001955c57f0419c66834fc101dae4", size = 209373, upload-time = "2026-12-01T19:20:16.569Z" },
 ]
 
 [[package]]

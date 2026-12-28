@@ -48,7 +48,7 @@ dev = [
     # Portfolio analytics for the marimo notebooks: turns a frontier portfolio's
     # realised return series into stats and plots. Never imported from src/,
     # hence dev-only.
-    "jquantstats==0.13.1",
+    "jquantstats==0.13.2",
     # jquantstats is polars-native; also what Frontier.to_polars returns.
     "polars==2.2.0",
 ]
