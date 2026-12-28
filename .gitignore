@@ -1,5 +1,6 @@
-ocaml
-
+# Copyright (c) 2025 Jebel Quant Research
+# SPDX-License-Identifier: MIT
+#
 ### Python template
 .idea
 .venv
