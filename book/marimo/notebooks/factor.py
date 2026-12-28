@@ -5,7 +5,7 @@
 #     "numpy==2.3.0",
 #     "plotly==6.7.0",
 #     "polars==2.2.0",
-#     "jquantstats==0.11.0",
+#     "jquantstats==0.14.0",
 #     "cvxcla"
 # ]
 #
