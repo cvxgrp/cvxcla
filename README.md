@@ -527,6 +527,8 @@ make fmt
 - [Notebooks](https://www.cvxgrp.org/cvxcla/notebooks/cla.html)
 - [Test report](https://www.cvxgrp.org/cvxcla/reports/html-report/report.html)
 - [Coverage report](https://www.cvxgrp.org/cvxcla/reports/html-coverage/index.html)
+- [cvxcla: an operator-based critical line algorithm for the exact mean-variance frontier](https://arxiv.org/abs/2612.22982)
+  (Schmelzer, 2026)
 - [The Critical Line Algorithm and the Constrained LASSO: One Curve, Two Literatures](https://arxiv.org/abs/2609.25704)
   (Schmelzer and Hastie, 2026)
 
