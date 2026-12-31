@@ -50,7 +50,7 @@ despite living under `tests/`.
   maths along a segment is in `_frontier_math.py`, and the summary table, `polars` frame
   and `plotly` figure are laid out in `_frontier_view.py`; the shared
   naming and table helpers are in `_labels.py`), `certificate.py` (the public KKT
-  certificate `certify`, a re-export of `_optimality.py`), `errors.py` (the public exceptions, e.g.
+  certificate `certify`, a re-export of `_optimality.py` and `_kkt_residuals.py`), `errors.py` (the public exceptions, e.g.
   `ProjectionError`), `pathtracer.py`, `first.py` (first turning point), `__init__.py`.
   The per-turning-point numeric kernels are factored out of `cla.py` into pure
   private modules: `_kkt.py` (`active_set`/`solve_kkt`, composed with the
@@ -66,7 +66,7 @@ despite living under `tests/`.
   (`mean_shift`, `problem_scales`, `gamma_noise`), `_face.py` handles a start whose maximum
   return is attained on a whole face (`tied_start`, `face_problem`, `face_vertex`), and `_optimality.py` holds
   the KKT check that ends every trace (`check_optimal`) and backs `certify`; it never
-  imports `cla.py`. `cla.py` is the orchestrator that
+  imports `cla.py`. Its results (`PointResiduals`, `KKTResiduals`) are defined in `_kkt_residuals.py`. `cla.py` is the orchestrator that
   wires them into the `ParametricProblem` hooks. Every linear program goes through
   `_lp.linprog`, a dense front end to HiGHS via `highspy` with the call shape and
   result fields of `scipy.optimize.linprog`; scipy itself is only the optional

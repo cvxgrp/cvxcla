@@ -28,12 +28,10 @@ covariance. Its cost is a small least-squares solve per point, and a linear prog
 points whose free coordinates leave the multipliers undetermined.
 """
 
+from ._kkt_residuals import PASS_THRESHOLD, KKTResiduals, PointResiduals
 from ._optimality import (
     ACTIVE_TOL,
     OPTIMALITY_THRESHOLD,
-    PASS_THRESHOLD,
-    KKTResiduals,
-    PointResiduals,
     certify,
     check_optimal,
     trace_points,
